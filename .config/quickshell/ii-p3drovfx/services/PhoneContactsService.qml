@@ -35,12 +35,63 @@ Singleton {
     readonly property bool hideUnnamed: Config.options?.phone?.contacts?.hideUnnamed ?? true
     onHideUnnamedChanged: root._updateFilteredContacts()
 
+    // ── From the ii tools app ───────────────────────────────────────────
+    // IiLinkService keeps the phone's contacts (and their photos) in its state folder,
+    // so they are there with the phone away. While that file has contacts, it is the
+    // source and KDE Connect's vCards are not read.
+    readonly property string linkDir: FileUtils.trimFileProtocol(`${Directories.state}/user/iilink`)
+    readonly property bool linkEnabled: Config.options?.iiTools?.phoneData?.enable ?? true
+    property bool linkMode: false
+
+    FileView {
+        id: linkFile
+        path: root._enabled && root.linkEnabled ? `${root.linkDir}/contacts.json` : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: linkFile.reload()
+        onLoaded: root._fromLink(linkFile.text())
+        onLoadFailed: root.linkMode = false
+    }
+
+    function _fromLink(text: string): void {
+        let list = [];
+        try {
+            list = JSON.parse(text)?.list ?? [];
+        } catch (e) {
+            list = [];
+        }
+        root.linkMode = list.length > 0;
+        if (!root.linkMode)
+            return;
+        root.contacts = list.map(c => Object.assign({}, c, {
+            avatarPath: c.photo ? `${root.linkDir}/contacts/${c.photo}.jpg` : "",
+            source: "ii-tools",
+            nameless: !c.displayName
+        }));
+        root.available = true;
+        root.ready = true;
+        root.lastError = "";
+    }
+
+    function _syncRemoteContacts(): void {
+        const devId = KdeConnectService.activeDeviceId || ""
+        if (!devId) return
+        Quickshell.execDetached([
+            "busctl", "--user", "call",
+            "org.kde.kdeconnect",
+            "/modules/kdeconnect/devices/" + devId + "/contacts",
+            "org.kde.kdeconnect.device.contacts",
+            "synchronizeRemoteWithLocal"
+        ])
+        syncRecheckTimer.restart()
+    }
+
     function refresh(): void {
-        // Mirrors the old daemon-restart semantics: a restart reset its dedup hash, so an explicit
-        // refresh always re-published the list, and a refresh while no contact source existed did
-        // nothing at all.
-        if (!root._watching) return
+        if (root.linkMode)
+            return;
+        if (!root._enabled) return
         root._forceEmit = true
+        root._syncRemoteContacts()
         root._readOnce()
     }
 
@@ -57,6 +108,27 @@ Singleton {
         return null
     }
 
+    /**
+     * The contact a phone number belongs to, or null.
+     *
+     * Matched on the last nine digits, which is what survives every way a number gets
+     * written: "+33 6 12 34 56 78", "0612345678" and "0033612345678" all end the same.
+     */
+    function contactByNumber(number: string): var {
+        const digits = String(number ?? "").replace(/\D/g, "");
+        if (digits.length < 6)
+            return null;
+        const tail = digits.slice(-9);
+        for (const contact of (root.contacts ?? [])) {
+            for (const phone of (contact.phones ?? [])) {
+                const other = String(phone.value ?? phone ?? "").replace(/\D/g, "");
+                if (other.length >= 6 && other.slice(-9) === tail)
+                    return contact;
+            }
+        }
+        return null;
+    }
+
     function copyPhone(number: string): void {
         if (!number) return
         Quickshell.clipboardText = number
@@ -65,6 +137,11 @@ Singleton {
 
     function openDialer(number: string): void {
         if (!number) return
+        // The ii tools app places the call itself, no ADB needed.
+        if (IiLinkService.phoneCommand("dial", number)) {
+            KdeConnectService.dispatchActionFeedback(Translation.tr("Calling %1…").arg(number), true)
+            return
+        }
         if (!KdeConnectService.activeReachable) {
             KdeConnectService.dispatchActionFeedback(Translation.tr("Phone is not connected or reachable"), false)
             return
@@ -190,6 +267,8 @@ Singleton {
     property bool _usePolling: false
 
     function _readOnce(): void {
+        if (root.linkMode)
+            return;
         readProcess.running = false
         readProcess.running = true
     }
@@ -204,8 +283,20 @@ Singleton {
     }
 
     Component.onCompleted: {
-        if (root._enabled)
+        if (root._enabled) {
+            root._syncRemoteContacts()
             root._readOnce()
+        }
+    }
+
+    Timer {
+        id: syncRecheckTimer
+        interval: 2000
+        repeat: false
+        onTriggered: {
+            if (root._enabled)
+                root._readOnce()
+        }
     }
 
     Timer {
@@ -221,7 +312,7 @@ Singleton {
         id: pollTimer
         interval: 3000
         repeat: true
-        running: root._enabled && root._usePolling
+        running: root._enabled && !root.linkMode && root._usePolling
         onTriggered: root._readOnce()
     }
 
@@ -240,7 +331,7 @@ Singleton {
     Process {
         id: watchProcess
         command: ProcUtils.pdeath(["gio", "monitor", "-d", root.sourcePath])
-        running: root._enabled && root._watching && !root._usePolling && root.sourcePath !== ""
+        running: root._enabled && !root.linkMode && root._watching && !root._usePolling && root.sourcePath !== ""
 
         onRunningChanged: {
             if (running)
@@ -257,12 +348,10 @@ Singleton {
 
     Process {
         id: readProcess
-        command: [
-            "python3",
-            Quickshell.shellPath("scripts/kdeconnect/contacts_monitor.py"),
+        command: ProcUtils.nativeHelper(Quickshell.shellPath("scripts/kdeconnect/contacts_monitor"), [
             "--device", KdeConnectService.activeDeviceId || "",
             "--once"
-        ]
+        ])
         running: false
 
         onExited: root._forceEmit = false

@@ -35,7 +35,7 @@ AbstractBackgroundWidget {
 
     // Statically helper function for date filtering
     function getEventsForDate(targetDate) {
-        if (!CalendarService.khalAvailable || !CalendarService.events) return [];
+        if (!CalendarService.eventsAvailable || !CalendarService.events) return [];
         let list = [];
         let currentDay = targetDate.getDate();
         let currentMonth = targetDate.getMonth();
@@ -257,6 +257,10 @@ AbstractBackgroundWidget {
                                 : Qt.rgba(Appearance.colors.colOnSurfaceVariant.r, Appearance.colors.colOnSurfaceVariant.g, Appearance.colors.colOnSurfaceVariant.b, 0.75)
                         }
                     }
+                }
+
+                TouchpadScrollHandler {
+                    flickable: daysListView
                 }
             }
         }

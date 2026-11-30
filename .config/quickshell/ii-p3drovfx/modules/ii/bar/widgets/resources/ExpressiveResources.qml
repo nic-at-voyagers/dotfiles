@@ -18,6 +18,59 @@ Item {
     property bool vertical: false
     property bool alwaysShowAllResources: false
     property bool isMaterial: true // Forced expressive
+    property bool popupActive: false
+
+    // Hold only the optional metric work that this bar instance actually
+    // renders. CPU/RAM remain the cheap always-on pair in ResourceUsage.
+    property bool _temperatureMetricRequested: false
+    property bool _diskMetricRequested: false
+    property bool _swapMetricRequested: false
+    property bool _dockerConsumerRequested: false
+
+    function syncMetricRequests() {
+        const resources = Config.options.bar.resources;
+        const wantTemperature = !!resources.alwaysShowCpuTemp;
+        const wantDisk = !!resources.alwaysShowDisk;
+        const wantSwap = !!resources.alwaysShowSwap;
+        const wantDocker = !!resources.showDocker;
+
+        if (_temperatureMetricRequested !== wantTemperature) {
+            ResourceUsage.requestMetric("temperature", wantTemperature);
+            _temperatureMetricRequested = wantTemperature;
+        }
+        if (_diskMetricRequested !== wantDisk) {
+            ResourceUsage.requestMetric("disk", wantDisk);
+            _diskMetricRequested = wantDisk;
+        }
+        if (_swapMetricRequested !== wantSwap) {
+            ResourceUsage.requestMetric("swap", wantSwap);
+            _swapMetricRequested = wantSwap;
+        }
+        if (_dockerConsumerRequested !== wantDocker) {
+            DockerService.requestConsumer(wantDocker);
+            _dockerConsumerRequested = wantDocker;
+        }
+    }
+
+    Component.onCompleted: syncMetricRequests()
+    Component.onDestruction: {
+        if (_temperatureMetricRequested)
+            ResourceUsage.requestMetric("temperature", false);
+        if (_diskMetricRequested)
+            ResourceUsage.requestMetric("disk", false);
+        if (_swapMetricRequested)
+            ResourceUsage.requestMetric("swap", false);
+        if (_dockerConsumerRequested)
+            DockerService.requestConsumer(false);
+    }
+
+    Connections {
+        target: Config.options.bar.resources
+        function onAlwaysShowCpuTempChanged() { root.syncMetricRequests(); }
+        function onAlwaysShowDiskChanged() { root.syncMetricRequests(); }
+        function onAlwaysShowSwapChanged() { root.syncMetricRequests(); }
+        function onShowDockerChanged() { root.syncMetricRequests(); }
+    }
 
     implicitWidth: vertical ? Appearance.sizes.verticalBarWidth : mainRow.implicitWidth
     implicitHeight: vertical ? mainCol.implicitHeight : Appearance.sizes.baseBarHeight
@@ -56,7 +109,7 @@ Item {
             // CPU — Cookie12Sided, primary color family
             Loader {
                 id: cpuShapeH
-                active: Config.options.bar.resources.alwaysShowCpu
+                active: !root.vertical && Config.options.bar.resources.alwaysShowCpu
                 visible: active
                 sourceComponent: ResourceShape {
                     iconName: "memory"
@@ -72,7 +125,7 @@ Item {
             // RAM — Clover shape, secondary color
             Loader {
                 id: ramShapeH
-                active: Config.options.bar.resources.alwaysShowRam
+                active: !root.vertical && Config.options.bar.resources.alwaysShowRam
                 visible: active
                 sourceComponent: ResourceShape {
                     iconName: "memory_alt"
@@ -88,7 +141,7 @@ Item {
             // CPU Temp — sunny shape, tertiary
             Loader {
                 id: tempShapeH
-                active: Config.options.bar.resources.alwaysShowCpuTemp
+                active: !root.vertical && Config.options.bar.resources.alwaysShowCpuTemp
                 visible: active
                 sourceComponent: ResourceShape {
                     iconName: "thermostat"
@@ -104,7 +157,7 @@ Item {
             // Disk — Cookie7Sided, secondary container tinted
             Loader {
                 id: diskShapeH
-                active: Config.options.bar.resources.alwaysShowDisk
+                active: !root.vertical && Config.options.bar.resources.alwaysShowDisk
                 visible: active
                 sourceComponent: ResourceShape {
                     iconName: "hard_drive"
@@ -120,7 +173,7 @@ Item {
             // Swap — Cookie9Sided, tertiary container
             Loader {
                 id: swapShapeH
-                active: Config.options.bar.resources.alwaysShowSwap
+                active: !root.vertical && Config.options.bar.resources.alwaysShowSwap
                 visible: active
                 sourceComponent: ResourceShape {
                     iconName: "swap_horiz"
@@ -137,7 +190,7 @@ Item {
         // ── Docker capsule (horizontal) ───────────────────────────────────────
         Loader {
             id: dockerHLoader
-            active: Config.options.bar.resources.showDocker && DockerService.dockerRunning
+            active: !root.vertical && Config.options.bar.resources.showDocker && DockerService.dockerRunning
             visible: active
             sourceComponent: DockerCapsule { vertical: false; barHeight: root._shapeSize }
         }
@@ -155,7 +208,7 @@ Item {
             Layout.alignment: Qt.AlignHCenter
 
             Loader {
-                active: Config.options.bar.resources.alwaysShowCpu
+                active: root.vertical && Config.options.bar.resources.alwaysShowCpu
                 visible: active
                 Layout.alignment: Qt.AlignHCenter
                 sourceComponent: ResourceShape {
@@ -170,7 +223,7 @@ Item {
             }
 
             Loader {
-                active: Config.options.bar.resources.alwaysShowRam
+                active: root.vertical && Config.options.bar.resources.alwaysShowRam
                 visible: active
                 Layout.alignment: Qt.AlignHCenter
                 sourceComponent: ResourceShape {
@@ -185,7 +238,7 @@ Item {
             }
 
             Loader {
-                active: Config.options.bar.resources.alwaysShowCpuTemp
+                active: root.vertical && Config.options.bar.resources.alwaysShowCpuTemp
                 visible: active
                 Layout.alignment: Qt.AlignHCenter
                 sourceComponent: ResourceShape {
@@ -200,7 +253,7 @@ Item {
             }
 
             Loader {
-                active: Config.options.bar.resources.alwaysShowDisk
+                active: root.vertical && Config.options.bar.resources.alwaysShowDisk
                 visible: active
                 Layout.alignment: Qt.AlignHCenter
                 sourceComponent: ResourceShape {
@@ -215,7 +268,7 @@ Item {
             }
 
             Loader {
-                active: Config.options.bar.resources.alwaysShowSwap
+                active: root.vertical && Config.options.bar.resources.alwaysShowSwap
                 visible: active
                 Layout.alignment: Qt.AlignHCenter
                 sourceComponent: ResourceShape {
@@ -232,7 +285,7 @@ Item {
 
         // ── Docker capsule (vertical) ─────────────────────────────────────────
         Loader {
-            active: Config.options.bar.resources.showDocker && DockerService.dockerRunning
+            active: root.vertical && Config.options.bar.resources.showDocker && DockerService.dockerRunning
             visible: active
             Layout.alignment: Qt.AlignHCenter
             sourceComponent: DockerCapsule { vertical: true; barHeight: root._shapeVSize }
@@ -240,14 +293,21 @@ Item {
     }
 
     // ── Popup declaration ────────────────────────────────────────────────────
-    ExpressiveResourcesPopup {
-        hoverTarget: hoverArea
-        Component.onCompleted: {
-            activeChanged.connect(() => {
-                if (active) {
-                    DockerService.refreshForPopup();
-                }
-            });
+    // Lazy: popup controller is only built on approach (same as ExpressiveSports).
+    Loader {
+        active: BarInteraction.enablePopups
+            && (BarInteraction.clickToShow || hoverArea.containsMouse || root.popupActive)
+        sourceComponent: ExpressiveResourcesPopup {
+            hoverTarget: hoverArea
+            onActiveChanged: root.popupActive = active
+            Component.onDestruction: root.popupActive = false
+            Component.onCompleted: {
+                activeChanged.connect(() => {
+                    if (active) {
+                        DockerService.refreshForPopup();
+                    }
+                });
+            }
         }
     }
 

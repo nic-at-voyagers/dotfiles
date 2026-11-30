@@ -71,9 +71,9 @@ hl.config({
     decoration = {
         -- 2 = circle, higher = squircle, 4 = very obvious squircle
         -- Fuck clearly visible squircles. 100% Apple brainrot.
-
+		--
         rounding_power = 1,
-        rounding = 0,
+        rounding = 1,
 
         shadow = {
             enabled = false,
@@ -103,44 +103,44 @@ local prod = function(ds)
 	return ds
 end
 
--- Curves
-hl.curve("expressiveFastSpatial", { type = "bezier", points = {{0.42, 1.67}, {0.21, 0.90}} })
-hl.curve("expressiveSlowSpatial", { type = "bezier", points = {{0.39, 1.29}, {0.35, 0.98}} })
-hl.curve("expressiveDefaultSpatial", { type = "bezier", points = {{0.38, 1.21}, {0.22, 1.00}} })
-hl.curve("emphasizedDecel", { type = "bezier", points = {{0.05, 0.8}, {0.1, 1}} })
-hl.curve("emphasizedAccel", { type = "bezier", points = {{0.3, 0}, {0.9, 0.15}} })
-hl.curve("standardDecel", { type = "bezier", points = {{0, 0}, {0, 1}} })
-hl.curve("menu_decel", { type = "bezier", points = {{0.1, 1}, {0, 1}} })
-hl.curve("menu_accel", { type = "bezier", points = {{0.52, 0.03}, {0.72, 0.08}} })
-hl.curve("stall", { type = "bezier", points = {{1, -0.1}, {0.7, 0.85}} })
-hl.curve("linear", {type = "bezier", points = {{0, 0}, {1, 1}}})
-hl.curve("gits_lock", {type = "bezier", points = {{0.2, 1.4}, {0.35, 1}}})
-hl.curve("gits_zap", {type = "bezier", points = {{0.9, 0}, {0.1, 1}}})
-hl.curve("gits_delete", {type = "bezier", points = {{0.85, 0}, {1, 0.35}}})
-hl.curve("gits_scan", {type = "bezier", points = {{0.4, 0}, {0.2, 1}}})
-
--- Configs
--- windows
-hl.animation({leaf = "windows", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 55%"})
-hl.animation({leaf = "windowsIn", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 55%"})
-hl.animation({leaf = "windowsOut", enabled = true, speed = prod(2), bezier = "gits_delete", style = "popinfade 30%"})
-hl.animation({leaf = "windowsMove", enabled = true, speed = prod(3.5), bezier = "gits_lock"})
-hl.animation({leaf = "fade", enabled = true, speed = prod(2.5), bezier = "gits_scan"})
-hl.animation({leaf = "fadeIn", enabled = true, speed = prod(2), bezier = "gits_scan"})
-hl.animation({leaf = "fadeOut", enabled = true, speed = prod(1.6), bezier = "gits_delete"})
-
--- layers
-hl.animation({leaf = "layersIn", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 70%"})
-hl.animation({leaf = "layersOut", enabled = true, speed = prod(1.8), bezier = "gits_delete", style = "fade"})
-hl.animation({leaf = "fadeLayersIn", enabled = true, speed = prod(2), bezier = "gits_scan"})
-hl.animation({leaf = "fadeLayersOut", enabled = true, speed = prod(1.5), bezier = "gits_delete"})
-
--- workspace
-hl.animation({ leaf = "workspaces", enabled = true, speed = 4, bezier = "gits_lock", style = "slidefade 50%" })
--- specialWorkspace
-hl.animation({leaf = "specialWorkspace", enabled = true, speed = prod(3), bezier = "gits_zap", style = "slidefadevert 12%"})
--- zoom
-hl.animation({ leaf = "zoomFactor", enabled = false, speed = 3, bezier = "standardDecel" })
+-- -- Curves
+-- hl.curve("expressiveFastSpatial", { type = "bezier", points = {{0.42, 1.67}, {0.21, 0.90}} })
+-- hl.curve("expressiveSlowSpatial", { type = "bezier", points = {{0.39, 1.29}, {0.35, 0.98}} })
+-- hl.curve("expressiveDefaultSpatial", { type = "bezier", points = {{0.38, 1.21}, {0.22, 1.00}} })
+-- hl.curve("emphasizedDecel", { type = "bezier", points = {{0.05, 0.8}, {0.1, 1}} })
+-- hl.curve("emphasizedAccel", { type = "bezier", points = {{0.3, 0}, {0.9, 0.15}} })
+-- hl.curve("standardDecel", { type = "bezier", points = {{0, 0}, {0, 1}} })
+-- hl.curve("menu_decel", { type = "bezier", points = {{0.1, 1}, {0, 1}} })
+-- hl.curve("menu_accel", { type = "bezier", points = {{0.52, 0.03}, {0.72, 0.08}} })
+-- hl.curve("stall", { type = "bezier", points = {{1, -0.1}, {0.7, 0.85}} })
+-- hl.curve("linear", {type = "bezier", points = {{0, 0}, {1, 1}}})
+-- hl.curve("gits_lock", {type = "bezier", points = {{0.2, 1.4}, {0.35, 1}}})
+-- hl.curve("gits_zap", {type = "bezier", points = {{0.9, 0}, {0.1, 1}}})
+-- hl.curve("gits_delete", {type = "bezier", points = {{0.85, 0}, {1, 0.35}}})
+-- hl.curve("gits_scan", {type = "bezier", points = {{0.4, 0}, {0.2, 1}}})
+--
+-- -- Configs
+-- -- windows
+-- hl.animation({leaf = "windows", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 55%"})
+-- hl.animation({leaf = "windowsIn", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 55%"})
+-- hl.animation({leaf = "windowsOut", enabled = true, speed = prod(2), bezier = "gits_delete", style = "popinfade 30%"})
+-- hl.animation({leaf = "windowsMove", enabled = true, speed = prod(3.5), bezier = "gits_lock"})
+-- hl.animation({leaf = "fade", enabled = true, speed = prod(2.5), bezier = "gits_scan"})
+-- hl.animation({leaf = "fadeIn", enabled = true, speed = prod(2), bezier = "gits_scan"})
+-- hl.animation({leaf = "fadeOut", enabled = true, speed = prod(1.6), bezier = "gits_delete"})
+--
+-- -- layers
+-- hl.animation({leaf = "layersIn", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 70%"})
+-- hl.animation({leaf = "layersOut", enabled = true, speed = prod(1.8), bezier = "gits_delete", style = "fade"})
+-- hl.animation({leaf = "fadeLayersIn", enabled = true, speed = prod(2), bezier = "gits_scan"})
+-- hl.animation({leaf = "fadeLayersOut", enabled = true, speed = prod(1.5), bezier = "gits_delete"})
+--
+-- -- workspace
+-- hl.animation({ leaf = "workspaces", enabled = true, speed = 4, bezier = "gits_lock", style = "slidefade 50%" })
+-- -- specialWorkspace
+-- hl.animation({leaf = "specialWorkspace", enabled = true, speed = prod(3), bezier = "gits_zap", style = "slidefadevert 12%"})
+-- -- zoom
+-- hl.animation({ leaf = "zoomFactor", enabled = false, speed = 3, bezier = "standardDecel" })
 
 
 hl.config({

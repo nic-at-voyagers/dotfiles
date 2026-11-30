@@ -1,0 +1,5 @@
+/home/nic/.config/quickshell/ii-p3drovfx/scripts/iiLink/ii_link_src/target/release/build/getrandom/bb245396ed22a7d8/out/build_script_build.d: /home/nic/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.3/build.rs
+
+/home/nic/.config/quickshell/ii-p3drovfx/scripts/iiLink/ii_link_src/target/release/build/getrandom/bb245396ed22a7d8/out/build_script_build: /home/nic/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.3/build.rs
+
+/home/nic/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.3/build.rs:

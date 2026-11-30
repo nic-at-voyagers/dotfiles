@@ -1,5 +1,6 @@
 pragma Singleton
 import Quickshell
+import qs.modules.common
 
 /**
  * Per-monitor placement of desktop widgets.
@@ -16,7 +17,11 @@ import Quickshell
  * monitor shows the legacy values. The first move or resize on a monitor forks
  * it into the map, and this shell never writes the legacy values again for
  * that entry. The lock map forks the same way from whatever the desktop
- * shows, and a lock surface without a fork follows the desktop. An older
+ * shows, and a lock surface without a fork follows the desktop. The lock map
+ * is only read for a widget whose lockBehavior gives it a lock placement of
+ * its own ("custom", or "lockOnly", which has no desktop one); "keep" always
+ * follows the desktop, so a fork left behind by an earlier custom placement
+ * waits there until the widget is made custom again. An older
  * shell keeps reading and writing the legacy values and carries both maps
  * along untouched (every writer clones the whole entry), so neither side
  * loses the other's layout.
@@ -29,6 +34,13 @@ Singleton {
 
     function _mapKey(lock) {
         return lock ? "lockPositions" : "positions";
+    }
+
+    // Whether `entry` places itself on the lock screen rather than following
+    // the desktop there.
+    function ownsLockPlacement(entry) {
+        const behavior = entry ? (entry.lockBehavior || "hide") : "hide";
+        return behavior === "custom" || behavior === "lockOnly";
     }
 
     function fork(entry, monitorName, lock = false) {
@@ -63,6 +75,7 @@ Singleton {
     function resolve(entry, monitorName, lock = false, screenW = 0, screenH = 0) {
         if (!entry)
             return { "x": 0, "y": 0, "scale": 1.0, "forked": false };
+        lock = lock && root.ownsLockPlacement(entry);
         const localDesktop = root.fork(entry, monitorName, false);
         const localLock = lock ? root.fork(entry, monitorName, true) : null;
         const hasLocalFork = (lock ? localLock : localDesktop) !== null;
@@ -76,9 +89,11 @@ Singleton {
         let rawY = Number(src.y ?? base.y ?? entry.y ?? 0);
         let rawScale = Number(src.scale ?? base.scale ?? entry.scale ?? 1.0);
 
-        // If this monitor does NOT have its own fork (i.e. using a fallback from an
-        // imported preset or other monitor), adapt to screen proportions if screenW/H are provided:
-        if (!hasLocalFork && screenW > 0 && screenH > 0) {
+        // A lock without its own placement can inherit this monitor's desktop
+        // coordinates. They are already local, even though hasLocalFork is false.
+        // Only legacy or other-monitor coordinates need resolution adaptation.
+        const inheritsLocalDesktop = lock && lockFork === null && localDesktop !== null;
+        if (!hasLocalFork && !inheritsLocalDesktop && screenW > 0 && screenH > 0) {
             const refW = Number(entry.refWidth || (typeof Config !== "undefined" && Config.options && Config.options.background && Config.options.background.referenceResolution ? Config.options.background.referenceResolution.width : 0) || 1920);
             const refH = Number(entry.refHeight || (typeof Config !== "undefined" && Config.options && Config.options.background && Config.options.background.referenceResolution ? Config.options.background.referenceResolution.height : 0) || 1080);
             if (refW > 0 && refH > 0 && (screenW !== refW || screenH !== refH)) {
@@ -93,6 +108,73 @@ Singleton {
             "scale": rawScale,
             "forked": hasLocalFork
         };
+    }
+
+    // ── Which monitors build a widget ──────────────────────────────────────
+    // An entry may carry `monitors`: the screen names it is drawn on, or "*"
+    // for every screen. Without it the widget lives on the primary monitor
+    // only. Every screen used to build every widget, which on two monitors
+    // paid each widget twice in RAM; a widget is now built only where it is
+    // shown, so a second screen costs nothing until something is added there.
+    // An entry whose monitors are all disconnected falls back to the primary
+    // one rather than disappearing with the cable.
+
+    readonly property var connectedScreens: Quickshell.screens.map(s => s.name)
+
+    // targetMonitor when set and connected, else the first external screen
+    // (a laptop on a desk shows its widgets on the big one), else the first.
+    readonly property string primaryMonitor: {
+        const names = root.connectedScreens;
+        const target = Config.options?.background?.widgets?.targetMonitor ?? "";
+        if (target !== "" && names.includes(target))
+            return target;
+        const external = names.find(n => !/^(eDP|LVDS|DSI)/.test(n));
+        return external ?? names[0] ?? "";
+    }
+
+    function monitorsOf(entry) {
+        // Read back from Config's list<var>, the nested array is a QML sequence
+        // wrapper, not a JS Array: Array.isArray rejects it, so take any array-like.
+        const m = entry?.monitors;
+        if (!m || typeof m === "string" || typeof m.length !== "number")
+            return [];
+        return Array.from(m).filter(n => typeof n === "string" && n !== "");
+    }
+
+    function showsOn(entry, monitorName) {
+        if (!entry)
+            return false;
+        if (!monitorName)
+            return true;
+        const own = root.monitorsOf(entry);
+        if (own.includes("*") || own.includes(monitorName))
+            return true;
+        if (own.some(n => root.connectedScreens.includes(n)))
+            return false;
+        return monitorName === root.primaryMonitor;
+    }
+
+    function showsOnAll(entry) {
+        return root.monitorsOf(entry).includes("*");
+    }
+
+    // Writers mutate `entry` in place (callers pass a clone).
+    function setShownOn(entry, monitorName, shown) {
+        if (!entry || !monitorName)
+            return;
+        let own = root.monitorsOf(entry).filter(n => n !== "*");
+        if (own.length === 0 || root.showsOnAll(entry))
+            own = root.showsOnAll(entry) ? root.connectedScreens.slice() : [root.primaryMonitor];
+        own = own.filter(n => n !== monitorName);
+        if (shown)
+            own.push(monitorName);
+        entry.monitors = own;
+    }
+
+    function setShownOnAll(entry, all, monitorName) {
+        if (!entry)
+            return;
+        entry.monitors = all ? ["*"] : [monitorName || root.primaryMonitor];
     }
 
     function findEntry(list, instanceId) {
@@ -151,6 +233,26 @@ Singleton {
         if (!monitorName)
             return;
         root._ensureFork(entry, monitorName, lock).scale = scale;
+    }
+
+    // Moving or resizing a widget on the lock surface gives it a lock
+    // placement of its own: a "keep" or "center" widget turns "custom", its
+    // fork on this monitor seeded from what the desktop shows so claiming
+    // never moves anything (a stale fork from an earlier custom placement is
+    // replaced). The caller writes the new position or scale right after.
+    function claimLockPlacement(entry, monitorName) {
+        if (!entry || root.ownsLockPlacement(entry))
+            return;
+        entry.lockBehavior = "custom";
+        if (!monitorName)
+            return;
+        const desktop = root.resolve(entry, monitorName, false);
+        const forked = { "x": desktop.x, "y": desktop.y };
+        if (entry.scale !== undefined || root.fork(entry, monitorName, false)?.scale !== undefined)
+            forked.scale = desktop.scale;
+        if (!entry.lockPositions || typeof entry.lockPositions !== "object")
+            entry.lockPositions = {};
+        entry.lockPositions[monitorName] = forked;
     }
 
     // Drops the monitor's fork so it follows the legacy values (or, for the

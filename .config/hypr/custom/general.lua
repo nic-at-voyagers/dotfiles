@@ -1,6 +1,5 @@
--- >>> quickshell:managed:begin v1 - written by Settings -> Hyprland. Edits here are overwritten; put your own Lua above.
-hl.config({ dwindle = { smart_split = false } })  --@k dwindle:smart_split
-hl.config({ dwindle = { force_split = 2 } })      --@k dwindle:force_split
+hl.config({ dwindle = { smart_split = false } })                                --@k dwindle:smart_split
+hl.config({ dwindle = { force_split = 2 } })                                    --@k dwindle:force_split
 
 local prod = function(ds)
 	return ds
@@ -35,8 +34,6 @@ hl.animation({leaf = "specialWorkspace", enabled = true, speed = prod(3), bezier
 -- zoom
 hl.animation({ leaf = "zoomFactor", enabled = false, speed = 3, bezier = "standardDecel" })
 
-
--- <<< quickshell:managed:end
 hl.config({
 	general = {
 		col = {

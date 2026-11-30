@@ -90,6 +90,16 @@ MouseArea {
     implicitWidth: !root.shown ? 0 : (root.vertical ? Appearance.sizes.verticalBarWidth : root.pillLength + 8)
     implicitHeight: !root.shown ? 0 : (root.vertical ? root.pillLength + 8 : Appearance.sizes.baseBarHeight)
 
+    function reportVisibility() {
+        if (typeof rootItem === "undefined")
+            return;
+        if (typeof rootItem.toggleVisible === "function")
+            rootItem.toggleVisible(root.shown);
+    }
+
+    Component.onCompleted: root.reportVisibility()
+    onShownChanged: root.reportVisibility()
+
     Rectangle {
         id: pill
 
@@ -142,7 +152,12 @@ MouseArea {
         }
     }
 
-    PrivacyPopup {
-        hoverTarget: root
+    // Lazy: popup controller is only built on approach (same as ExpressiveSports).
+    PopupLoader {
+        active: BarInteraction.enablePopups
+            && (BarInteraction.clickToShow || root.containsMouse || held)
+        sourceComponent: PrivacyPopup {
+            hoverTarget: root
+        }
     }
 }
