@@ -51,7 +51,7 @@ Rectangle {
 
         Rectangle {
 
-        property int sizeAnim: 367
+        property int sizeAnim: 600
 
         id: imageSource
         width:  sizeAnim
@@ -74,23 +74,6 @@ Rectangle {
          }
     }
 
-       Image {
-            id: busyIndicator
-            //in the middle of the remaining space
-            y: parent.height - 150
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.margins: units.gridUnit
-            source: "images/busywidget.svgz"
-            sourceSize.height: units.gridUnit * 2
-            sourceSize.width: units.gridUnit * 2
-            RotationAnimator on rotation {
-                id: rotationAnimator
-                from: 0
-                to: 360
-                duration: 1500
-                loops: Animation.Infinite
-            }
-        }
         Row {
             opacity: 0.5
             spacing: units.smallSpacing*2
@@ -100,19 +83,6 @@ Rectangle {
                 margins: units.gridUnit
             }
             anchors.horizontalCenter: parent.horizontalCenter
-            Text {
-                color: "#e0e8f1"
-                // Work around Qt bug where NativeRendering breaks for non-integer scale factors
-                // https://bugreports.qt.io/browse/QTBUG-67007
-                renderType: Screen.devicePixelRatio % 1 !== 0 ? Text.QtRendering : Text.NativeRendering
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Everyone's Connected"
-            }
-            Image {
-                source: "images/kde.svgz"
-                sourceSize.height: units.gridUnit * 2
-                sourceSize.width: units.gridUnit * 2
-            }
         }
     }
 
