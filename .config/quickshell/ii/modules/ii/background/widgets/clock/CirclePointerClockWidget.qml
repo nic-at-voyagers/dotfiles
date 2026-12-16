@@ -15,15 +15,15 @@ AbstractBackgroundWidget {
 
     configEntryName: "circle_pointer_clock"
 
-    visibleWhenLocked: root.lockBehavior === "keep"
+    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "custom"
                     || root.lockBehavior === "center"
                     || root.lockBehavior === "lockOnly"
                     || (Config.options.lock.centerWidget === "circle_pointer_clock")
 
     opacity: {
         if (root.lockBehavior === "lockOnly")
-            return GlobalStates.screenLocked ? 1 : 0;
-        if (GlobalStates.screenLocked && !visibleWhenLocked)
+            return root.lockLookHere ? 1 : 0;
+        if (root.lockLookHere && !visibleWhenLocked)
             return 0;
         return 1;
     }
@@ -62,16 +62,24 @@ AbstractBackgroundWidget {
             id: clockBgShape
             anchors.fill: parent
             shape: MaterialShape.Shape.Circle
-            color: root.colBg
+            color: WidgetColorScheme.tintBackground(root.colBg)
         }
 
         // 2. Dial & Pointer Canvas Overlay
-        CirclePointerClock {
+        // Supersampled: this dial is a Canvas, so it rasterises at its own
+        // item size. Without this it would be a stretched bitmap the moment
+        // the widget is scaled up.
+        Supersampled {
             anchors.fill: parent
-            useBlackBg:            root.cfgUseBlackBg
-            enableGlassReflection: root.cfgEnableGlassReflection
-            showDots:              root.cfgShowDots
-            boldFont:              root.cfgBoldFont
+            factor: root.renderScale
+        
+            CirclePointerClock {
+                anchors.fill: parent
+                useBlackBg:            root.cfgUseBlackBg
+                enableGlassReflection: root.cfgEnableGlassReflection
+                showDots:              root.cfgShowDots
+                boldFont:              root.cfgBoldFont
+            }
         }
 
         // ── 3D Glass Dome Reflection ──────────────────────────────────────────

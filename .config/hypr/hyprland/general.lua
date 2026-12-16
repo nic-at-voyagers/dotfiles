@@ -3,38 +3,19 @@ hl.monitor({
     output = "",
     mode = "preferred",
     position = "auto",
-    scale = "1"
+    scale = "1.25"
 })
 
-hl.gesture({
-    fingers = 3,
-    direction = "swipe",
-    action = "move"
-})
-hl.gesture({
-    fingers = 3,
-    direction = "pinch",
-    action = "fullscreen"
-})
-hl.gesture({
-    fingers = 4,
-    direction = "horizontal",
-    action = "workspace"
-})
-hl.gesture({
-    fingers = 4,
-    direction = "up",
-    action = function()
-        hl.dispatch(hl.dsp.global("quickshell:overviewWorkspacesToggle"))
+-- Touchpad gestures live in hyprland/gestures.lua, which registers the defaults or
+-- the set chosen in the shell's settings. Required from here rather than from
+-- hyprland.lua so this file and that one can only ever be installed together.
+do
+    local ok, err = pcall(require, "hyprland.gestures")
+    if not ok then
+        hl.exec_cmd("notify-send 'Hyprland Lua Error' 'Failed to load hyprland.gestures: "
+            .. tostring(err):gsub("'", "\\'") .. "' -u critical -a 'Hyprland'")
     end
-})
-hl.gesture({
-    fingers = 4,
-    direction = "down",
-    action = function()
-        hl.dispatch(hl.dsp.global("quickshell:overviewWorkspacesToggle"))
-    end
-})
+end
 
 hl.config({
     gestures = {
@@ -47,23 +28,23 @@ hl.config({
     },
     general = {
         -- Gaps and border
-        gaps_in = 10,
+        gaps_in = 4,
         gaps_out = 15,
-        gaps_workspaces = 100,
+        gaps_workspaces = 50,
 
-        border_size = 4,
+        border_size = 3,
 
         col = {
-            active_border = "rgba(0DB7D455)",
-            inactive_border = "rgba(31313600)"
-        },
+            active_border = { colors = {"rgb(09ddff)", "rgb(003bd2)"}},
+			inactive_border = "rgb(003bd2)"
+		},
         resize_on_border = true,
 
         no_focus_fallback = true,
         allow_tearing = true, -- This just allows the `immediate` window rule to work
         snap = {
             enabled = true,
-            window_gap = 10,
+            window_gap = 4,
             monitor_gap = 5,
             respect_gaps = true
         }
@@ -71,15 +52,34 @@ hl.config({
     decoration = {
         -- 2 = circle, higher = squircle, 4 = very obvious squircle
         -- Fuck clearly visible squircles. 100% Apple brainrot.
-		--
         rounding_power = 1,
         rounding = 1,
 
+        blur = {
+            enabled = true,
+            xray = false,
+            -- Let Hyprland blur the desktop behind special workspaces (the scratchpad).
+            -- This is compositor-side blur, so the background stays smooth without
+            -- creating a fullscreen blur window in Quickshell.
+            special = true,
+            new_optimizations = true,
+            size = 10,
+            passes = 3,
+            brightness = 1,
+            noise = 0.05,
+            contrast = 0.89,
+            vibrancy = 0.2,
+            vibrancy_darkness = 0.2,
+            popups = false,
+            popups_ignorealpha = 0.6,
+            input_methods = true,
+            input_methods_ignorealpha = 0.8
+        },
         shadow = {
-            enabled = false,
+            enabled = true,
             range = 20,
             offset = {0, 2},
-            render_power = 4,
+            render_power = 4, -- Hyprland 0.57 caps this at 4
             color = "rgba(00000020)"
 
         },
@@ -98,57 +98,128 @@ hl.config({
         -- precise_mouse_move = true,
     },
 })
+-- Curves
+hl.curve("expressiveFastSpatial", {
+    type = "bezier",
+    points = {{0.42, 1.67}, {0.21, 0.90}}
+})
+hl.curve("expressiveSlowSpatial", {
+    type = "bezier",
+    points = {{0.39, 1.29}, {0.35, 0.98}}
+})
+hl.curve("expressiveDefaultSpatial", {
+    type = "bezier",
+    points = {{0.38, 1.21}, {0.22, 1.00}}
+})
+hl.curve("emphasizedDecel", {
+    type = "bezier",
+    points = {{0.05, 0.7}, {0.1, 1}}
+})
+hl.curve("emphasizedAccel", {
+    type = "bezier",
+    points = {{0.3, 0}, {0.8, 0.15}}
+})
+hl.curve("standardDecel", {
+    type = "bezier",
+    points = {{0, 0}, {0, 1}}
+})
+hl.curve("menu_decel", {
+    type = "bezier",
+    points = {{0.1, 1}, {0, 1}}
+})
+hl.curve("menu_accel", {
+    type = "bezier",
+    points = {{0.52, 0.03}, {0.72, 0.08}}
+})
+hl.curve("stall", {
+    type = "bezier",
+    points = {{1, -0.1}, {0.7, 0.85}}
+})
+-- Window open/close curves. Quickshell re-pushes these (and the chosen Scale/Slide
+-- preset) from Settings -> Windows after every reload; the values here match the Scale preset.
+hl.curve("iiAppOpen", {
+    type = "bezier",
+    points = {{0.22, 1}, {0.36, 1}}
+})
+hl.curve("iiAppSlide", {
+    type = "bezier",
+    points = {{0.3, 0.7}, {0.1, 1}}
+})
+hl.curve("iiAppClose", {
+    type = "bezier",
+    points = {{0.32, 0.72}, {0, 1}}
+})
+hl.curve("iiAppFade", {
+    type = "bezier",
+    points = {{0.2, 0.6}, {0.35, 1}}
+})
+-- Configs
+-- layers
 
-local prod = function(ds)
-	return ds
-end
-
--- -- Curves
--- hl.curve("expressiveFastSpatial", { type = "bezier", points = {{0.42, 1.67}, {0.21, 0.90}} })
--- hl.curve("expressiveSlowSpatial", { type = "bezier", points = {{0.39, 1.29}, {0.35, 0.98}} })
--- hl.curve("expressiveDefaultSpatial", { type = "bezier", points = {{0.38, 1.21}, {0.22, 1.00}} })
--- hl.curve("emphasizedDecel", { type = "bezier", points = {{0.05, 0.8}, {0.1, 1}} })
--- hl.curve("emphasizedAccel", { type = "bezier", points = {{0.3, 0}, {0.9, 0.15}} })
--- hl.curve("standardDecel", { type = "bezier", points = {{0, 0}, {0, 1}} })
--- hl.curve("menu_decel", { type = "bezier", points = {{0.1, 1}, {0, 1}} })
--- hl.curve("menu_accel", { type = "bezier", points = {{0.52, 0.03}, {0.72, 0.08}} })
--- hl.curve("stall", { type = "bezier", points = {{1, -0.1}, {0.7, 0.85}} })
--- hl.curve("linear", {type = "bezier", points = {{0, 0}, {1, 1}}})
--- hl.curve("gits_lock", {type = "bezier", points = {{0.2, 1.4}, {0.35, 1}}})
--- hl.curve("gits_zap", {type = "bezier", points = {{0.9, 0}, {0.1, 1}}})
--- hl.curve("gits_delete", {type = "bezier", points = {{0.85, 0}, {1, 0.35}}})
--- hl.curve("gits_scan", {type = "bezier", points = {{0.4, 0}, {0.2, 1}}})
---
--- -- Configs
--- -- windows
--- hl.animation({leaf = "windows", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 55%"})
--- hl.animation({leaf = "windowsIn", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 55%"})
--- hl.animation({leaf = "windowsOut", enabled = true, speed = prod(2), bezier = "gits_delete", style = "popinfade 30%"})
--- hl.animation({leaf = "windowsMove", enabled = true, speed = prod(3.5), bezier = "gits_lock"})
--- hl.animation({leaf = "fade", enabled = true, speed = prod(2.5), bezier = "gits_scan"})
--- hl.animation({leaf = "fadeIn", enabled = true, speed = prod(2), bezier = "gits_scan"})
--- hl.animation({leaf = "fadeOut", enabled = true, speed = prod(1.6), bezier = "gits_delete"})
---
--- -- layers
--- hl.animation({leaf = "layersIn", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 70%"})
--- hl.animation({leaf = "layersOut", enabled = true, speed = prod(1.8), bezier = "gits_delete", style = "fade"})
--- hl.animation({leaf = "fadeLayersIn", enabled = true, speed = prod(2), bezier = "gits_scan"})
--- hl.animation({leaf = "fadeLayersOut", enabled = true, speed = prod(1.5), bezier = "gits_delete"})
---
--- -- workspace
--- hl.animation({ leaf = "workspaces", enabled = true, speed = 4, bezier = "gits_lock", style = "slidefade 50%" })
--- -- specialWorkspace
--- hl.animation({leaf = "specialWorkspace", enabled = true, speed = prod(3), bezier = "gits_zap", style = "slidefadevert 12%"})
--- -- zoom
--- hl.animation({ leaf = "zoomFactor", enabled = false, speed = 3, bezier = "standardDecel" })
-
+hl.animation({
+    leaf = "layersIn",
+    enabled = true,
+    speed = 2.7,
+    bezier = "emphasizedDecel",
+    style = "popin 93%"
+})
+hl.animation({
+    leaf = "layersOut",
+    enabled = true,
+    speed = 2.4,
+    bezier = "menu_accel",
+    style = "popin 94%"
+})
+-- fade
+hl.animation({
+    leaf = "fadeLayersIn",
+    enabled = true,
+    speed = 2.7,
+    bezier = "stall"
+})
+hl.animation({
+    leaf = "fadeLayersOut",
+    enabled = true,
+    speed = 2.7,
+    bezier = "stall"
+})
+-- workspaces
+hl.animation({
+    leaf = "workspaces",
+    enabled = true,
+    speed = 7,
+    bezier = "menu_decel",
+    style = "slide"
+})
+-- specialWorkspace
+hl.animation({
+    leaf = "specialWorkspaceIn",
+    enabled = true,
+    speed = 2.8,
+    bezier = "emphasizedDecel",
+    style = "slidevert"
+})
+hl.animation({
+    leaf = "specialWorkspaceOut",
+    enabled = true,
+    speed = 1.2,
+    bezier = "emphasizedAccel",
+    style = "slidevert"
+})
+-- zoom
+hl.animation({
+    leaf = "zoomFactor",
+    enabled = true,
+    speed = 3,
+    bezier = "standardDecel"
+})
 
 hl.config({
     input = {
         kb_layout = "us",
         numlock_by_default = true,
-        repeat_delay = 200,
-        repeat_rate = 40,
+        repeat_delay = 250,
+        repeat_rate = 35,
 
         follow_mouse = 1,
         off_window_axis_events = 2,
@@ -174,7 +245,7 @@ hl.config({
         on_focus_under_fullscreen = 2,
         allow_session_lock_restore = true,
         session_lock_xray = true,
-        initial_workspace_tracking = false,
+        initial_workspace_tracking = 1,
         focus_on_activate = true
     },
 
@@ -187,7 +258,8 @@ hl.config({
         zoom_factor = 1,
         zoom_rigid = false,
         zoom_disable_aa = true,
-        hotspot_padding = 1
+        hotspot_padding = 1,
+        no_hardware_cursors = true
     },
 
     xwayland = {

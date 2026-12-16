@@ -1,4 +1,5 @@
 import qs.modules.common
+import qs.modules.ii.dynamicIsland.core
 import qs.modules.common.widgets
 import qs.services
 import qs
@@ -17,8 +18,10 @@ Item {
     Layout.fillHeight: true
 
     readonly property MprisPlayer activePlayer: MprisController.activePlayer
-    readonly property string cleanedTitle: StringUtils.cleanMusicTitle(activePlayer?.trackTitle) || Translation.tr("No media")
-    readonly property bool hasTrack: (activePlayer?.trackTitle ?? "").length > 0
+    readonly property string cleanedTitle: StringUtils.cleanMusicTitle(activePlayer?.trackTitle)
+        || (MprisController.hasRecognizedTrack(activePlayer) ? (activePlayer?.identity || Translation.tr("Unknown Title")) : Translation.tr("No media"))
+    // Out in a Dynamic Island bubble, the track is shown there and not twice.
+    readonly property bool hasTrack: MprisController.hasRecognizedTrack(activePlayer) && !IslandGeometry.bubbled("media")
 
     visible: hasTrack
 
@@ -48,7 +51,28 @@ Item {
     implicitHeight: hasTrack ? Appearance.sizes.baseBarHeight : 0
 
     Behavior on implicitWidth {
-        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(root)
+        animation: Appearance.animation.barResize.numberAnimation.createObject(this)
+    }
+
+    function updatePopupRect() {
+        if (root.visible && root.width > 0 && root.height > 0) {
+            var globalPos = root.mapToItem(null, 0, 0);
+            GlobalStates.mediaPopupRect = Qt.rect(globalPos.x, globalPos.y, root.width, root.height);
+        }
+    }
+
+    onVisibleChanged: if (visible) Qt.callLater(updatePopupRect)
+    onWidthChanged: if (visible) Qt.callLater(updatePopupRect)
+    onXChanged: if (visible) Qt.callLater(updatePopupRect)
+    onYChanged: if (visible) Qt.callLater(updatePopupRect)
+
+    Connections {
+        target: GlobalStates
+        function onMediaControlsOpenChanged() {
+            if (GlobalStates.mediaControlsOpen && root.visible) {
+                root.updatePopupRect();
+            }
+        }
     }
 
     Component.onCompleted: {
@@ -56,49 +80,11 @@ Item {
         if (typeof rootItem !== "undefined") {
             rootItem.toggleVisible(hasTrack);
         }
+        Qt.callLater(updatePopupRect);
     }
 
     readonly property string artUrl: MprisController.artUrl
-    readonly property bool isLocalArt: artUrl.startsWith("file://")
-    property string artDownloadLocation: Directories.coverArt
-    property string artFileName: Qt.md5(artUrl)
-    property string artFilePath: `${artDownloadLocation}/${artFileName}`
-    property bool artDownloaded: false
-
-    readonly property string artSource: {
-        if (!artUrl)
-            return "";
-        if (isLocalArt)
-            return artUrl;
-        return artDownloaded ? Qt.resolvedUrl(artFilePath) : "";
-    }
-
-    onArtFilePathChanged: {
-        if (!artUrl || artUrl.length === 0) {
-            artDownloaded = false;
-            return;
-        }
-        if (isLocalArt) {
-            artDownloaded = true;
-            return;
-        }
-        artDownloader.targetFile = artUrl;
-        artDownloader.artFilePath = artFilePath;
-        artDownloader.artTempPath = artFilePath + ".tmp";
-        artDownloaded = false;
-        artDownloader.running = true;
-    }
-
-    Process {
-        id: artDownloader
-        property string targetFile: root.artUrl
-        property string artFilePath: root.artFilePath
-        property string artTempPath: root.artFilePath + ".tmp"
-        command: ["bash", "-c", `[ -f ${artFilePath} ] || (curl -4 -sSL '${targetFile}' -o '${artTempPath}' && mv '${artTempPath}' '${artFilePath}')`]
-        onExited: {
-            artDownloaded = true;
-        }
-    }
+    readonly property string artSource: CoverArt.source(root.artUrl)
 
     Item {
         id: artworkItem
@@ -124,7 +110,8 @@ Item {
                 sourceSize.width: width
                 sourceSize.height: height
 
-                layer.enabled: true
+                // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                layer.enabled: root.hasTrack && artworkEnabled && root.artSource !== "" && status !== Image.Null
                 layer.effect: OpacityMask {
                     maskSource: Rectangle {
                         width: artworkItem.width
@@ -148,7 +135,7 @@ Item {
     MouseArea {
         id: mediaMouseArea
         anchors.fill: parent
-        hoverEnabled: !Config.options.bar.tooltips.clickToShow
+        hoverEnabled: !BarInteraction.clickToShow
         acceptedButtons: Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton | Qt.RightButton | Qt.LeftButton
         cursorShape: Qt.PointingHandCursor
         onEntered: {
@@ -156,7 +143,6 @@ Item {
             if (hoverEnabled) {
                 var globalPos = root.mapToItem(null, 0, 0);
                 GlobalStates.mediaPopupRect = Qt.rect(globalPos.x, globalPos.y, root.width, root.height);
-                GlobalStates.mediaControlsOpen = true;
             }
         }
         onExited: {
@@ -202,7 +188,7 @@ Item {
             implicitSize: root.progressButtonSize
 
             lineWidth: Appearance.rounding.unsharpen
-            value: activePlayer?.position / activePlayer?.length
+            value: MprisController.trackProgressOf(activePlayer)
             colPrimary: Appearance.colors.colOnSecondaryContainer
             enableAnimation: false
 

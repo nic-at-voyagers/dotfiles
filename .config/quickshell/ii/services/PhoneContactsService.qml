@@ -35,11 +35,64 @@ Singleton {
     readonly property bool hideUnnamed: Config.options?.phone?.contacts?.hideUnnamed ?? true
     onHideUnnamedChanged: root._updateFilteredContacts()
 
-    function refresh(): void {
-        if (monitorProcess.running) {
-            monitorProcess.running = false
-            monitorProcess.running = true
+    // ── From the ii tools app ───────────────────────────────────────────
+    // IiLinkService keeps the phone's contacts (and their photos) in its state folder,
+    // so they are there with the phone away. While that file has contacts, it is the
+    // source and KDE Connect's vCards are not read.
+    readonly property string linkDir: FileUtils.trimFileProtocol(`${Directories.state}/user/iilink`)
+    readonly property bool linkEnabled: Config.options?.iiTools?.phoneData?.enable ?? true
+    property bool linkMode: false
+
+    FileView {
+        id: linkFile
+        path: root._enabled && root.linkEnabled ? `${root.linkDir}/contacts.json` : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: linkFile.reload()
+        onLoaded: root._fromLink(linkFile.text())
+        onLoadFailed: root.linkMode = false
+    }
+
+    function _fromLink(text: string): void {
+        let list = [];
+        try {
+            list = JSON.parse(text)?.list ?? [];
+        } catch (e) {
+            list = [];
         }
+        root.linkMode = list.length > 0;
+        if (!root.linkMode)
+            return;
+        root.contacts = list.map(c => Object.assign({}, c, {
+            avatarPath: c.photo ? `${root.linkDir}/contacts/${c.photo}.jpg` : "",
+            source: "ii-tools",
+            nameless: !c.displayName
+        }));
+        root.available = true;
+        root.ready = true;
+        root.lastError = "";
+    }
+
+    function _syncRemoteContacts(): void {
+        const devId = KdeConnectService.activeDeviceId || ""
+        if (!devId) return
+        Quickshell.execDetached([
+            "busctl", "--user", "call",
+            "org.kde.kdeconnect",
+            "/modules/kdeconnect/devices/" + devId + "/contacts",
+            "org.kde.kdeconnect.device.contacts",
+            "synchronizeRemoteWithLocal"
+        ])
+        syncRecheckTimer.restart()
+    }
+
+    function refresh(): void {
+        if (root.linkMode)
+            return;
+        if (!root._enabled) return
+        root._forceEmit = true
+        root._syncRemoteContacts()
+        root._readOnce()
     }
 
     function setSearchQuery(query: string): void {
@@ -55,6 +108,27 @@ Singleton {
         return null
     }
 
+    /**
+     * The contact a phone number belongs to, or null.
+     *
+     * Matched on the last nine digits, which is what survives every way a number gets
+     * written: "+33 6 12 34 56 78", "0612345678" and "0033612345678" all end the same.
+     */
+    function contactByNumber(number: string): var {
+        const digits = String(number ?? "").replace(/\D/g, "");
+        if (digits.length < 6)
+            return null;
+        const tail = digits.slice(-9);
+        for (const contact of (root.contacts ?? [])) {
+            for (const phone of (contact.phones ?? [])) {
+                const other = String(phone.value ?? phone ?? "").replace(/\D/g, "");
+                if (other.length >= 6 && other.slice(-9) === tail)
+                    return contact;
+            }
+        }
+        return null;
+    }
+
     function copyPhone(number: string): void {
         if (!number) return
         Quickshell.clipboardText = number
@@ -63,6 +137,11 @@ Singleton {
 
     function openDialer(number: string): void {
         if (!number) return
+        // The ii tools app places the call itself, no ADB needed.
+        if (IiLinkService.phoneCommand("dial", number)) {
+            KdeConnectService.dispatchActionFeedback(Translation.tr("Calling %1…").arg(number), true)
+            return
+        }
         if (!KdeConnectService.activeReachable) {
             KdeConnectService.dispatchActionFeedback(Translation.tr("Phone is not connected or reachable"), false)
             return
@@ -176,14 +255,106 @@ Singleton {
         }
     }
 
+    // The contacts monitor used to run as a permanently resident Python interpreter whose only job
+    // was to sit in a GLib main loop and re-read a directory of .vcf files. `gio monitor` is that
+    // exact same GFileMonitor (glib2, already a hard Qt dependency) at a fraction of the memory,
+    // and the script's own --once mode produces byte-identical `ready` + `snapshot` output. The
+    // 250 ms debounce and the "only publish when the payload changed" rule are the daemon's.
+    readonly property bool _enabled: Config.options?.phone?.contacts?.enabled ?? true
+    property bool _watching: false
+    property bool _forceEmit: false
+    property string _lastSnapshot: ""
+    property bool _usePolling: false
+
+    function _readOnce(): void {
+        if (root.linkMode)
+            return;
+        readProcess.running = false
+        readProcess.running = true
+    }
+
+    on_EnabledChanged: {
+        if (root._enabled) {
+            root._readOnce()
+        } else {
+            root._watching = false
+            root._usePolling = false
+        }
+    }
+
+    Component.onCompleted: {
+        if (root._enabled) {
+            root._syncRemoteContacts()
+            root._readOnce()
+        }
+    }
+
+    Timer {
+        id: syncRecheckTimer
+        interval: 2000
+        repeat: false
+        onTriggered: {
+            if (root._enabled)
+                root._readOnce()
+        }
+    }
+
+    Timer {
+        // Debounce bursts of writes the same way the daemon's GLib timeout did.
+        id: changeDebounce
+        interval: 250
+        repeat: false
+        onTriggered: root._readOnce()
+    }
+
+    Timer {
+        // The script falls back to a 3 s poll when it cannot watch; so does this.
+        id: pollTimer
+        interval: 3000
+        repeat: true
+        running: root._enabled && !root.linkMode && root._usePolling
+        onTriggered: root._readOnce()
+    }
+
+    Timer {
+        // gio ships with glib2 and should always be there, but if it is not, poll instead of
+        // silently never noticing a contact change again.
+        id: watchStartCheck
+        interval: 1000
+        repeat: false
+        onTriggered: {
+            if (root._watching && !watchProcess.running)
+                root._usePolling = true
+        }
+    }
+
     Process {
-        id: monitorProcess
-        command: ProcUtils.pdeath([
-            "python3",
-            Quickshell.shellPath("scripts/kdeconnect/contacts_monitor.py"),
-            "--device", KdeConnectService.activeDeviceId || ""
+        id: watchProcess
+        command: ProcUtils.pdeath(["gio", "monitor", "-d", root.sourcePath])
+        running: root._enabled && !root.linkMode && root._watching && !root._usePolling && root.sourcePath !== ""
+
+        onRunningChanged: {
+            if (running)
+                root._usePolling = false
+        }
+
+        stdout: SplitParser {
+            onRead: data => {
+                if (data.trim().length > 0)
+                    changeDebounce.restart()
+            }
+        }
+    }
+
+    Process {
+        id: readProcess
+        command: ProcUtils.nativeHelper(Quickshell.shellPath("scripts/kdeconnect/contacts_monitor"), [
+            "--device", KdeConnectService.activeDeviceId || "",
+            "--once"
         ])
-        running: Config.options?.phone?.contacts?.enabled ?? true
+        running: false
+
+        onExited: root._forceEmit = false
 
         stdout: SplitParser {
             onRead: data => {
@@ -194,8 +365,16 @@ Singleton {
                         root.ready = true
                         root.sourcePath = msg.sourcePath || ""
                         root.lastError = ""
+                        if (!root._watching) {
+                            root._watching = true
+                            watchStartCheck.restart()
+                        }
                     } else if (msg.event === "snapshot") {
-                        root.contacts = msg.contacts || []
+                        const payload = JSON.stringify(msg.contacts || [])
+                        if (root._forceEmit || payload !== root._lastSnapshot) {
+                            root._lastSnapshot = payload
+                            root.contacts = msg.contacts || []
+                        }
                     } else if (msg.event === "error") {
                         root.lastError = msg.message || "Unknown contacts error"
                         if (msg.code === "no_contact_source") {

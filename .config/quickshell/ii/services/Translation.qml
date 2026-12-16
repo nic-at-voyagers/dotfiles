@@ -21,6 +21,11 @@ Singleton {
     property string translationKeepSuffix: "/*keep*/"
     property string translationsDir: Quickshell.shellPath("translations")
     property string generatedTranslationsDir: Directories.shellConfig + "/translations"
+    // Source language (en_US) is an identity map except for one key; keeping it inline
+    // avoids reading and retaining the 1.26 MB en_US.json dictionary in V4/FileView.
+    readonly property var sourceOverrides: ({
+        "A pass from a wallet app: the device's name set huge and cropped behind a scalloped seal and the battery.": "A pass from a wallet app: the device's name set huge and cropped behind a flower badge and the battery."
+    })
 
     property string languageCode: {
         var configLang = Config?.options.language.ui ?? "auto";
@@ -36,14 +41,17 @@ Singleton {
         translationsDir: root.translationsDir
         onLanguagesScanned: (languages) => {
             root.availableLanguages = [...languages];
+            translationFileView.reread();
         }
     }
 
     TranslationScanner {
         id: scanGeneratedLanguagesProcess
         translationsDir: root.generatedTranslationsDir
+        fallbackLanguages: []
         onLanguagesScanned: (languages) => {
             root.availableGeneratedLanguages = [...languages];
+            generatedTranslationFileView.reread();
         }
     }
 
@@ -60,8 +68,10 @@ Singleton {
         translationsDir: root.translationsDir
         languageCode: root.languageCode
         onContentLoaded: (data) => {
-            root.translations = data;
-            root.isLoading = false;
+            Qt.callLater(() => {
+                root.translations = data;
+                root.isLoading = false;
+            });
         }
     }
 
@@ -70,9 +80,17 @@ Singleton {
         translationsDir: root.generatedTranslationsDir
         languageCode: root.languageCode
         onContentLoaded: (data) => {
-            root.generatedTranslations = data;
-            root.isLoading = false;
+            Qt.callLater(() => {
+                root.generatedTranslations = data;
+                root.isLoading = false;
+            });
         }
+    }
+
+    // A locale file generated at runtime (AiTranslation) joins the language list.
+    function rescan() {
+        scanLanguagesProcess.running = false;
+        scanLanguagesProcess.running = true;
     }
 
     function tr(text) {
@@ -94,23 +112,28 @@ Singleton {
     component TranslationScanner: Process {
         id: translationScanner
         required property string translationsDir
+        // Reported when the directory cannot be listed at all. The shell's own catalogue always
+        // has English; a user override directory that does not exist yet has nothing.
+        property var fallbackLanguages: ["en_US"]
         signal languagesScanned(var languages)
 
-        command: ["find", translationScanner.translationsDir, "-name", "*.json", "-exec", "basename", "{}", ".json", ";"]
+        // The standalone runtime exposes translations through a symlink.
+        // Follow just the starting path and avoid one process per locale.
+        command: ["find", "-H", translationScanner.translationsDir, "-name", "*.json", "-printf", "%f\n"]
         running: true
 
         stdout: StdioCollector {
             id: languagesCollector
             onStreamFinished: {
                 const output = languagesCollector.text;
-                const files = output.trim().split('\n').map(f => f.trim());
+                const files = output.split('\n').filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
                 translationScanner.languagesScanned(files);
             }
         }
 
         onExited: (exitCode, exitStatus) => {
             if (exitCode !== 0) {
-                translationScanner.languagesScanned(["en_US"]);
+                translationScanner.languagesScanned(translationScanner.fallbackLanguages);
             }
         }
     }
@@ -123,6 +146,18 @@ Singleton {
 
         function reread() { // Proper reload in case the file was incorrect before
             translationReader.path = "";
+            if (translationReader === translationFileView
+                    && (translationReader.languageCode === "en_US" || translationReader.languageCode === "en")) {
+                translationReader.contentLoaded(Object.assign({}, root.sourceOverrides));
+                return;
+            }
+            const availableLanguages = translationReader === generatedTranslationFileView
+                ? root.availableGeneratedLanguages
+                : root.availableLanguages;
+            if (!availableLanguages || !availableLanguages.includes(translationReader.languageCode)) {
+                translationReader.contentLoaded({});
+                return;
+            }
             translationReader.path = `${translationReader.translationsDir}/${translationReader.languageCode}.json`;
             translationReader.reload();
         }
@@ -137,9 +172,14 @@ Singleton {
             } catch (e) {
                 console.log("[Translation] Failed to load translations:", e);
                 translationReader.contentLoaded({});
+            } finally {
+                textContent = "";
+                // Clear path so FileView releases its QByteArray/QString file buffers immediately.
+                translationReader.path = "";
             }
         }
         onLoadFailed: error => {
+            translationReader.path = "";
             translationReader.contentLoaded({});
         }
     }

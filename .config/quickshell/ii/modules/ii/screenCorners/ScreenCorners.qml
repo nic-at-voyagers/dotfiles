@@ -3,6 +3,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
 import QtQuick
+import QtQml.Models
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
@@ -13,123 +14,214 @@ Scope {
     id: screenCorners
     readonly property Toplevel activeWindow: ToplevelManager.activeToplevel
     property var actionForCorner: ({
-        [RoundCorner.CornerEnum.TopLeft]: () => GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen,
-        [RoundCorner.CornerEnum.BottomLeft]: () => GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen,
-        [RoundCorner.CornerEnum.TopRight]: () => GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen,
-        [RoundCorner.CornerEnum.BottomRight]: () => GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen
-    })
+            [RoundCorner.CornerEnum.TopLeft]: () => GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen,
+            [RoundCorner.CornerEnum.BottomLeft]: () => GlobalStates.sidebarLeftOpen = !GlobalStates.sidebarLeftOpen,
+            [RoundCorner.CornerEnum.TopRight]: () => GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen,
+            [RoundCorner.CornerEnum.BottomRight]: () => GlobalStates.sidebarRightOpen = !GlobalStates.sidebarRightOpen
+        })
+    property var openActionForCorner: ({
+            [RoundCorner.CornerEnum.TopLeft]: () => GlobalStates.sidebarLeftOpen = true,
+            [RoundCorner.CornerEnum.BottomLeft]: () => GlobalStates.sidebarLeftOpen = true,
+            [RoundCorner.CornerEnum.TopRight]: () => GlobalStates.sidebarRightOpen = true,
+            [RoundCorner.CornerEnum.BottomRight]: () => GlobalStates.sidebarRightOpen = true
+        })
 
-    component CornerPanelWindow: PanelWindow {
-        id: cornerPanelWindow
-        property var brightnessMonitor: Brightness.getMonitorForScreen(screen)
+    // One strip window per screen edge (top, bottom) draws both of that edge's corners.
+    // Four 22 px windows per screen cost four GL contexts and render threads (~6 MB of RAM
+    // each on NVIDIA); a full-width strip of the same height adds only a few hundred KB of
+    // buffer and halves the window count. Input stays limited to the corner-open regions.
+    component CornerStripWindow: PanelWindow {
+        id: stripWindow
         property bool fullscreen
-        visible: (Config.options.appearance.fakeScreenRounding === 1 || (Config.options.appearance.fakeScreenRounding === 2 && !fullscreen))
-        property var corner
+        property bool isBottom
+        visible: Config.ready && ((Config.options.appearance.fakeScreenRounding === 1 || Config.options.appearance.fakeScreenRounding === 2) || Config.options.sidebar.cornerOpen.enable)
+
+        readonly property bool isCornerOpenActive: Config.ready && Config.options.sidebar.cornerOpen.enable && (Config.options.sidebar.cornerOpen.bottom == stripWindow.isBottom)
+        readonly property bool deadPixelWorkaround: Config.options.interactions.deadPixelWorkaround.enable
 
         exclusionMode: ExclusionMode.Ignore
         mask: Region {
-            item: sidebarCornerOpenInteractionLoader.active ? sidebarCornerOpenInteractionLoader : null
+            Region { item: stripWindow.isCornerOpenActive ? leftPiece.interactionItem : null }
+            Region { item: stripWindow.isCornerOpenActive ? rightPiece.interactionItem : null }
         }
         WlrLayershell.namespace: "quickshell:screenCorners"
         WlrLayershell.layer: WlrLayer.Overlay
         color: "transparent"
 
         anchors {
-            top: cornerWidget.isTopLeft || cornerWidget.isTopRight
-            left: cornerWidget.isBottomLeft || cornerWidget.isTopLeft
-            bottom: cornerWidget.isBottomLeft || cornerWidget.isBottomRight
-            right: cornerWidget.isTopRight || cornerWidget.isBottomRight
+            top: !stripWindow.isBottom
+            bottom: stripWindow.isBottom
+            left: true
+            right: true
         }
         margins {
-            right: (Config.options.interactions.deadPixelWorkaround.enable && cornerPanelWindow.anchors.right) * -1
-            bottom: (Config.options.interactions.deadPixelWorkaround.enable && cornerPanelWindow.anchors.bottom) * -1
+            right: stripWindow.deadPixelWorkaround ? -1 : 0
+            bottom: (stripWindow.deadPixelWorkaround && stripWindow.isBottom) ? -1 : 0
         }
 
-        implicitWidth: cornerWidget.implicitWidth
-        implicitHeight: cornerWidget.implicitHeight
+        implicitHeight: isCornerOpenActive ? Math.max(Appearance.rounding.screenRounding, Config.options.sidebar.cornerOpen.cornerRegionHeight) : Appearance.rounding.screenRounding
+
+        CornerPiece {
+            id: leftPiece
+            window: stripWindow
+            corner: stripWindow.isBottom ? RoundCorner.CornerEnum.BottomLeft : RoundCorner.CornerEnum.TopLeft
+            anchors.left: parent.left
+        }
+        CornerPiece {
+            id: rightPiece
+            window: stripWindow
+            corner: stripWindow.isBottom ? RoundCorner.CornerEnum.BottomRight : RoundCorner.CornerEnum.TopRight
+            anchors.right: parent.right
+        }
+    }
+
+    component NativeCorner: QtObject {
+        id: nativeCorner
+        property var screen: null
+        property bool top: true
+        property bool left: true
+        property bool shown: true
+        property QtObject surface: null
+
+        Component.onCompleted: {
+            try {
+                nativeCorner.surface = Qt.createQmlObject(
+                    'import QtQuick\n' +
+                    'import Quickshell.Wayland\n' +
+                    'import qs.modules.common\n' +
+                    'WlrExclusiveZone {\n' +
+                    '    property QtObject host: null\n' +
+                    '    screen: host ? host.screen : null\n' +
+                    '    visible: host ? host.shown : false\n' +
+                    '    namespace: "quickshell:screenCorners"\n' +
+                    '    layer: WlrLayer.Overlay\n' +
+                    '    exclusiveZone: -1\n' +
+                    '    cornerRadius: Appearance.rounding.screenRounding\n' +
+                    '    cornerColor: "#000000"\n' +
+                    '    anchors {\n' +
+                    '        top: host ? host.top : false\n' +
+                    '        bottom: host ? !host.top : false\n' +
+                    '        left: host ? host.left : false\n' +
+                    '        right: host ? !host.left : false\n' +
+                    '    }\n' +
+                    '}\n',
+                    nativeCorner,
+                    'ScreenCornerNative'
+                );
+                if (nativeCorner.surface)
+                    nativeCorner.surface.host = nativeCorner;
+            } catch (e) {
+                console.warn("[ScreenCorners] native corner surface failed:", e);
+            }
+        }
+        Component.onDestruction: {
+            if (nativeCorner.surface) {
+                nativeCorner.surface.destroy();
+                nativeCorner.surface = null;
+            }
+        }
+    }
+
+    component CornerPiece: Item {
+        id: piece
+        required property var window
+        property var corner
+        readonly property Item interactionItem: sidebarCornerOpenInteractionLoader
+
+        readonly property bool isTop: corner === RoundCorner.CornerEnum.TopLeft || corner === RoundCorner.CornerEnum.TopRight
+        readonly property bool isBottom: !isTop
+        readonly property bool isLeft: corner === RoundCorner.CornerEnum.TopLeft || corner === RoundCorner.CornerEnum.BottomLeft
+        readonly property bool isRight: !isLeft
+
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: Math.max(cornerWidget.width, sidebarCornerOpenInteractionLoader.width)
 
         RoundCorner {
             id: cornerWidget
-            anchors.fill: parent
-            corner: cornerPanelWindow.corner
-            rightVisualMargin: (Config.options.interactions.deadPixelWorkaround.enable && cornerPanelWindow.anchors.right) * 1
-            bottomVisualMargin: (Config.options.interactions.deadPixelWorkaround.enable && cornerPanelWindow.anchors.bottom) * 1
+            visible: true
+            opacity: (Config.options.appearance.fakeScreenRounding === 1 || (Config.options.appearance.fakeScreenRounding === 2 && !piece.window.fullscreen)) ? 1.0 : 0.0
+            corner: piece.corner
+            rightVisualMargin: (piece.window.deadPixelWorkaround && piece.isRight) * 1
+            bottomVisualMargin: (piece.window.deadPixelWorkaround && piece.isBottom) * 1
 
             implicitSize: Appearance.rounding.screenRounding
-            implicitHeight: Math.max(implicitSize, sidebarCornerOpenInteractionLoader.implicitHeight)
-            implicitWidth: Math.max(implicitSize, sidebarCornerOpenInteractionLoader.implicitWidth)
+            anchors {
+                top: piece.isTop ? parent.top : undefined
+                bottom: piece.isBottom ? parent.bottom : undefined
+                left: piece.isLeft ? parent.left : undefined
+                right: piece.isRight ? parent.right : undefined
+            }
+        }
 
-            Loader {
-                id: sidebarCornerOpenInteractionLoader
-                active: {
-                    if (!Config.options.sidebar.cornerOpen.enable) return false;
-                    if (cornerPanelWindow.fullscreen) return false;
-                    return (Config.options.sidebar.cornerOpen.bottom == cornerWidget.isBottom);
+        Loader {
+            id: sidebarCornerOpenInteractionLoader
+            active: piece.window.isCornerOpenActive
+            visible: !piece.window.fullscreen
+            width: active ? Config.options.sidebar.cornerOpen.cornerRegionWidth : 0
+            height: active ? Config.options.sidebar.cornerOpen.cornerRegionHeight : 0
+            anchors {
+                top: piece.isTop ? parent.top : undefined
+                bottom: piece.isBottom ? parent.bottom : undefined
+                left: piece.isLeft ? parent.left : undefined
+                right: piece.isRight ? parent.right : undefined
+            }
+
+            sourceComponent: FocusedScrollMouseArea {
+                id: mouseArea
+                enabled: !piece.window.fullscreen
+                anchors.fill: parent
+                hoverEnabled: true
+                onPositionChanged: {
+                    if (Config.options.sidebar.cornerOpen.clickless || !Config.options.sidebar.cornerOpen.clicklessCornerEnd)
+                        return;
+                    const verticalOffset = Config.options.sidebar.cornerOpen.clicklessCornerVerticalOffset;
+                    const correctX = (piece.isRight && mouseArea.mouseX >= mouseArea.width - 2) || (piece.isLeft && mouseArea.mouseX <= 2);
+                    const correctY = (piece.isTop && mouseArea.mouseY > verticalOffset || piece.isBottom && mouseArea.mouseY < mouseArea.height - verticalOffset);
+                    if (correctX && correctY)
+                        screenCorners.openActionForCorner[piece.corner]();
                 }
-                anchors {
-                    top: (cornerWidget.isTopLeft || cornerWidget.isTopRight) ? parent.top : undefined
-                    bottom: (cornerWidget.isBottomLeft || cornerWidget.isBottomRight) ? parent.bottom : undefined
-                    left: (cornerWidget.isLeft) ? parent.left : undefined
-                    right: (cornerWidget.isTopRight || cornerWidget.isBottomRight) ? parent.right : undefined
+                onEntered: {
+                    if (Config.options.sidebar.cornerOpen.clickless)
+                        screenCorners.openActionForCorner[piece.corner]();
+                }
+                onPressed: screenCorners.actionForCorner[piece.corner]()
+                onScrollDown: {
+                    if (!Config.options.sidebar.cornerOpen.valueScroll)
+                        return;
+                    if (piece.isLeft)
+                        Brightness.decreaseBrightness();
+                    else {
+                        const currentVolume = Audio.value;
+                        const step = currentVolume < 0.1 ? 0.01 : 0.02 || 0.2;
+                        Audio.sink.audio.volume -= step;
+                    }
+                }
+                onScrollUp: {
+                    if (!Config.options.sidebar.cornerOpen.valueScroll)
+                        return;
+                    if (piece.isLeft)
+                        Brightness.increaseBrightness();
+                    else {
+                        const currentVolume = Audio.value;
+                        const step = currentVolume < 0.1 ? 0.01 : 0.02 || 0.2;
+                        Audio.sink.audio.volume = Math.min(1, Audio.sink.audio.volume + step);
+                    }
+                }
+                onMovedAway: {
+                    if (!Config.options.sidebar.cornerOpen.valueScroll)
+                        return;
+                    if (piece.isLeft)
+                        GlobalStates.osdBrightnessOpen = false;
+                    else if (!GlobalStates.osdInteractiveActive)
+                        GlobalStates.osdVolumeOpen = false;
                 }
 
-                sourceComponent: FocusedScrollMouseArea {
-                    id: mouseArea
-                    implicitWidth: Config.options.sidebar.cornerOpen.cornerRegionWidth
-                    implicitHeight: Config.options.sidebar.cornerOpen.cornerRegionHeight
-                    hoverEnabled: true
-                    onPositionChanged: {
-                        if (!Config.options.sidebar.cornerOpen.clicklessCornerEnd) return;
-                        const verticalOffset = Config.options.sidebar.cornerOpen.clicklessCornerVerticalOffset;
-                        const correctX = (cornerWidget.isRight && mouseArea.mouseX >= mouseArea.width - 2) || (cornerWidget.isLeft && mouseArea.mouseX <= 2);
-                        const correctY = (cornerWidget.isTop && mouseArea.mouseY > verticalOffset || cornerWidget.isBottom && mouseArea.mouseY < mouseArea.height - verticalOffset);
-                        if (correctX && correctY)
-                            screenCorners.actionForCorner[cornerPanelWindow.corner]();
-                    }
-                    onEntered: {
-                        if (Config.options.sidebar.cornerOpen.clickless)
-                            screenCorners.actionForCorner[cornerPanelWindow.corner]();
-                    }
-                    onPressed: {
-                        screenCorners.actionForCorner[cornerPanelWindow.corner]();
-                    }
-                    onScrollDown: {
-                        if (!Config.options.sidebar.cornerOpen.valueScroll)
-                            return;
-                        if (cornerWidget.isLeft)
-                            Brightness.decreaseBrightness()
-                        else {
-                            const currentVolume = Audio.value;
-                            const step = currentVolume < 0.1 ? 0.01 : 0.02 || 0.2;
-                            Audio.sink.audio.volume -= step;
-                        }
-                    }
-                    onScrollUp: {
-                        if (!Config.options.sidebar.cornerOpen.valueScroll)
-                            return;
-                        if (cornerWidget.isLeft)
-                            Brightness.increaseBrightness()
-                        else {
-                            const currentVolume = Audio.value;
-                            const step = currentVolume < 0.1 ? 0.01 : 0.02 || 0.2;
-                            Audio.sink.audio.volume = Math.min(1, Audio.sink.audio.volume + step);
-                        }
-                    }
-                    onMovedAway: {
-                        if (!Config.options.sidebar.cornerOpen.valueScroll)
-                            return;
-                        if (cornerWidget.isLeft)
-                            GlobalStates.osdBrightnessOpen = false;
-                        else
-                            GlobalStates.osdVolumeOpen = false;
-                    }
-
-                    Loader {
-                        active: Config.options.sidebar.cornerOpen.visualize
-                        anchors.fill: parent
-                        sourceComponent: Rectangle {
-                            color: Appearance.colors.colPrimary
-                        }
+                Loader {
+                    active: Config.options.sidebar.cornerOpen.visualize
+                    anchors.fill: parent
+                    sourceComponent: Rectangle {
+                        color: Appearance.colors.colPrimary
                     }
                 }
             }
@@ -145,29 +237,51 @@ Scope {
             property HyprlandMonitor monitor: Hyprland.monitorFor(modelData)
 
             // Hide when fullscreen
-            property list<HyprlandWorkspace> workspacesForMonitor: Hyprland.workspaces.values.filter(workspace => workspace.monitor && workspace.monitor.name == monitor.name)
-            property var activeWorkspaceWithFullscreen: workspacesForMonitor.filter(workspace => ((workspace.toplevels.values.filter(window => window.wayland?.fullscreen)[0] != undefined) && workspace.active))[0]
-            property bool fullscreen: activeWorkspaceWithFullscreen != undefined
+            property bool fullscreen: HyprlandData.monitorHasFullscreenWindow(monitorScope.monitor?.name ?? "")
+            // Deferred to avoid Wayland dispatch reentrancy crash in PanelWindow visibility
+            property bool deferredFullscreen: false
+            Timer {
+                id: fullscreenDeferTimer
+                interval: 50
+                repeat: false
+                onTriggered: monitorScope.deferredFullscreen = monitorScope.fullscreen
+            }
+            onFullscreenChanged: fullscreenDeferTimer.restart()
 
-            CornerPanelWindow {
-                screen: modelData
-                corner: RoundCorner.CornerEnum.TopLeft
-                fullscreen: monitorScope.fullscreen
+            // Without corner-open regions the corners are static pixels: on quickshell-ii-git
+            // with patch 0017 each is a bare layer surface with a small shm buffer (no
+            // QQuickWindow, GL context or render thread). Otherwise, two strip windows.
+            readonly property bool useNative: PanelSchedule.hasWlrCornerSurface
+                && !(Config.ready && Config.options.sidebar.cornerOpen.enable)
+            readonly property bool cornersShown: Config.ready
+                && (Config.options.appearance.fakeScreenRounding === 1
+                    || (Config.options.appearance.fakeScreenRounding === 2 && !monitorScope.deferredFullscreen))
+
+            Instantiator {
+                model: monitorScope.useNative ? 4 : 0
+                delegate: NativeCorner {
+                    required property int index
+                    screen: monitorScope.modelData
+                    top: index < 2
+                    left: index % 2 === 0
+                    shown: monitorScope.cornersShown
+                }
             }
-            CornerPanelWindow {
-                screen: modelData
-                corner: RoundCorner.CornerEnum.TopRight
-                fullscreen: monitorScope.fullscreen
-            }
-            CornerPanelWindow {
-                screen: modelData
-                corner: RoundCorner.CornerEnum.BottomLeft
-                fullscreen: monitorScope.fullscreen
-            }
-            CornerPanelWindow {
-                screen: modelData
-                corner: RoundCorner.CornerEnum.BottomRight
-                fullscreen: monitorScope.fullscreen
+
+            LazyLoader {
+                active: !monitorScope.useNative
+                component: Scope {
+                    CornerStripWindow {
+                        screen: monitorScope.modelData
+                        isBottom: false
+                        fullscreen: monitorScope.deferredFullscreen
+                    }
+                    CornerStripWindow {
+                        screen: monitorScope.modelData
+                        isBottom: true
+                        fullscreen: monitorScope.deferredFullscreen
+                    }
+                }
             }
         }
     }

@@ -32,7 +32,7 @@ AbstractBackgroundWidget {
 
     ColorQuantizer {
         id: colorQuantizer
-        source: root.resolvedArtPath
+        source: root.effectiveArtSource
         depth: 0
         rescaleSize: 1
     }
@@ -57,7 +57,7 @@ AbstractBackgroundWidget {
     readonly property string artistName: activeTrack ? activeTrack.artist : Translation.tr("Oasis")
 
     readonly property real position: player ? (player.position ?? 0) : 163
-    readonly property real length: player ? (player.length ?? 0) : 258
+    readonly property real length: player ? MprisController.trackLengthOf(player) : 258
 
     function formatTime(seconds) {
         if (isNaN(seconds) || seconds < 0) return "0:00";
@@ -67,7 +67,7 @@ AbstractBackgroundWidget {
     }
 
     Timer {
-        running: root.isPlaying
+        running: root.isPlaying && root.live
         interval: 1000
         repeat: true
         onTriggered: {
@@ -75,41 +75,7 @@ AbstractBackgroundWidget {
         }
     }
 
-    // Direct resolution of artSource (local vs http/https)
-    readonly property bool isLocalArt: root.rawArtUrl.startsWith("file://") || root.rawArtUrl.startsWith("/")
-    property string artDownloadLocation: Directories.coverArt
-    property string artFileName: Qt.md5(root.rawArtUrl)
-    property string artFilePath: `${artDownloadLocation}/${artFileName}`
-    property bool downloaded: false
-
-    readonly property string effectiveArtSource: {
-        if (!root.rawArtUrl || root.rawArtUrl === "") return "";
-        if (root.isLocalArt) return FileUtils.trimFileProtocol(root.rawArtUrl);
-        return root.downloaded ? root.artFilePath : "";
-    }
-
-    readonly property string resolvedArtPath: root.effectiveArtSource !== "" ? Qt.resolvedUrl(root.effectiveArtSource) : ""
-
-    onRawArtUrlChanged: {
-        if (rawArtUrl && rawArtUrl !== "" && !isLocalArt) {
-            coverArtDownloader.targetFile = rawArtUrl;
-            coverArtDownloader.artFilePath = artFilePath;
-            coverArtDownloader.artTempPath = artFilePath + ".tmp";
-            downloaded = false;
-            coverArtDownloader.running = true;
-        }
-    }
-
-    Process {
-        id: coverArtDownloader
-        property string targetFile: root.rawArtUrl
-        property string artFilePath: root.artFilePath
-        property string artTempPath: root.artFilePath + ".tmp"
-        command: ["bash", "-c", `[ -f ${artFilePath} ] || (curl -4 -sSL '${targetFile}' -o '${artTempPath}' && mv '${artTempPath}' '${artFilePath}')`]
-        onExited: (exitCode, exitStatus) => {
-            root.downloaded = true;
-        }
-    }
+    readonly property string effectiveArtSource: CoverArt.source(root.rawArtUrl)
 
     StyledRectangularShadow {
         id: bgShadow
@@ -121,7 +87,7 @@ AbstractBackgroundWidget {
     Rectangle {
         id: bgRect
         anchors.fill: parent
-        color: root.cardBgColor
+        color: WidgetColorScheme.tintBackground(root.cardBgColor)
         radius: Appearance.rounding.windowRounding
         clip: true
 
@@ -147,17 +113,6 @@ AbstractBackgroundWidget {
                 height: 100
                 clip: true
 
-                // Drop shadow for album art
-                DropShadow {
-                    anchors.fill: circleMaskArea
-                    source: circleMaskArea
-                    radius: 20
-                    samples: 24
-                    color: Qt.rgba(0, 0, 0, 0.18)
-                    verticalOffset: 4
-                    horizontalOffset: 0
-                }
-
                 Item {
                     id: circleMaskArea
                     width: 176
@@ -169,8 +124,10 @@ AbstractBackgroundWidget {
                     Image {
                         id: coverArtImage
                         anchors.fill: parent
-                        source: root.resolvedArtPath !== "" ? root.resolvedArtPath : "file://" + Directories.scriptPath + "/../assets/images/default_cover.png"
+                        source: root.effectiveArtSource
                         fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: false
                         visible: false
                     }
 
@@ -188,6 +145,24 @@ AbstractBackgroundWidget {
                         maskSource: maskCircle
                     }
                 }
+            }
+
+            // This is outside the clipped album-art viewport so its lower fade is not cut off.
+            DropShadow {
+                id: albumArtShadow
+                source: circleMaskArea
+                x: topCircleContainer.x + circleMaskArea.x
+                y: topCircleContainer.y + circleMaskArea.y
+                width: circleMaskArea.width
+                height: circleMaskArea.height
+                radius: 20
+                samples: 24
+                color: Qt.rgba(0, 0, 0, 0.18)
+                verticalOffset: 4
+                horizontalOffset: 0
+                transparentBorder: true
+                z: -1
+                visible: Config.options.background.widgets.media_cd.enableShadows ?? true
             }
 
             // 2. Bottom Content Layout (Anchored strictly to topCircleContainer.bottom)

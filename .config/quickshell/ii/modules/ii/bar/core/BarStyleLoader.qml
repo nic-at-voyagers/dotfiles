@@ -1,10 +1,10 @@
-import qs.modules.ii.bar.styles
 import qs
 import qs.modules.common
 import QtQuick
 
-// Dispatches bar style based on cornerStyle.
-// To add a new bar style: create XxxStyle.qml in bar/styles/ and add a case here.
+// Dispatches bar style based on cornerStyle via lazy URL loading so only the
+// active style is compiled and instantiated (avoids eagerly compiling all 4
+// bar styles, including DynamicIslandStyle, when unused).
 Item {
     id: root
 
@@ -19,21 +19,32 @@ Item {
     required property var centerList
     required property var rightList
 
-    readonly property int cornerStyle: Config.options.bar.cornerStyle
+    readonly property int cornerStyle: BarInteraction.cornerStyle
 
     readonly property real verticalTopOffset: styleLoader.item ? (styleLoader.item.verticalTopOffset ?? 0) : 0
     readonly property real verticalBottomOffset: styleLoader.item ? (styleLoader.item.verticalBottomOffset ?? 0) : 0
+    readonly property real islandExtent: styleLoader.item ? (styleLoader.item.islandExtent ?? 0) : 0
 
     Loader {
         id: styleLoader
         anchors.fill: parent
-        sourceComponent: resolveStyle()
+        source: root.resolveStyleUrl()
+
+        property bool styleSettled: false
+        opacity: styleSettled ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: Appearance.animation.elementMoveFast.duration
+                easing.type: Appearance.animation.elementMoveFast.type
+                easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+            }
+        }
 
         onLoaded: {
-            console.log("[BarStyleLoader] onLoaded triggered for style: " + root.cornerStyle + " item: " + item + " Loader size: " + styleLoader.width + "x" + styleLoader.height);
+            styleLoader.styleSettled = false;
+            Qt.callLater(() => styleLoader.styleSettled = true);
             item.width = Qt.binding(() => styleLoader.width);
             item.height = Qt.binding(() => styleLoader.height);
-            console.log("[BarStyleLoader] item size after bind: " + item.width + "x" + item.height);
             item.showBarBackground = Qt.binding(() => root.showBarBackground);
             item.activeTheme = Qt.binding(() => root.activeTheme);
             item.leftList = Qt.binding(() => root.leftList);
@@ -48,48 +59,20 @@ Item {
         }
     }
 
-    function resolveStyle() {
+    function resolveStyleUrl() {
         switch (root.cornerStyle) {
         case 0:
-            return hugStyle;
+            return Qt.resolvedUrl("../styles/HugStyle.qml");
         case 1:
-            return floatStyle;
+            return Qt.resolvedUrl("../styles/FloatStyle.qml");
         case 2:
-            return rectStyle;
+            return Qt.resolvedUrl("../styles/RectStyle.qml");
         case 3:
-            return diStyle;
+            return Qt.resolvedUrl("../styles/DynamicIslandStyle.qml");
         case 4:
-            return null; // Notch (futuro)
+            return ""; // Notch (futuro)
         default:
-            return hugStyle;
-        }
-    }
-
-    Component {
-        id: hugStyle
-        HugStyle {}
-    }
-    Component {
-        id: floatStyle
-        FloatStyle {}
-    }
-    Component {
-        id: rectStyle
-        RectStyle {}
-    }
-
-    Component {
-        id: diStyle
-        DynamicIslandStyle {
-            screen: root.screen
-            showBarBackground: root.showBarBackground
-            isSearchActiveHere: root.isSearchActiveHere
-            expectedSearchWidth: root.expectedSearchWidth
-            frameThickness: root.frameThickness
-            leftList: root.leftList
-            centerList: root.centerList
-            rightList: root.rightList
-            activeTheme: root.activeTheme
+            return Qt.resolvedUrl("../styles/HugStyle.qml");
         }
     }
 }

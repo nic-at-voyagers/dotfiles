@@ -1,0 +1,30 @@
+{
+    "manifest": {
+        "schema": 1,
+        "name": "a",
+        "author": "Surajann",
+        "description": "",
+        "version": "1.0.1",
+        "configVersion": 35,
+        "config": "config.json",
+        "screenshots": [
+            "screenshots/1-2edf061b.png"
+        ],
+        "changelog": [
+            {
+                "version": "1.0.1",
+                "date": "2026-12-09",
+                "notes": "patch"
+            },
+            {
+                "version": "1.0.0",
+                "date": "2026-12-08",
+                "notes": "First release."
+            }
+        ],
+        "wallpaper": "wallpaper.png",
+        "banner": "banner.jpg"
+    },
+    "revision": "2026-12-08T17:00:53Z",
+    "checkedAt": 1797238487.0869327
+}

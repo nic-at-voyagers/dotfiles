@@ -58,6 +58,43 @@ Item {
             root.isPullRefreshing = false;
     }
 
+    // Gmail's category tabs. The inbox mixes them with personal mail, so each
+    // row carries a chip naming its category (unless a user label wins).
+    readonly property var categoryInfo: ({
+        "CATEGORY_SOCIAL": { key: "social", name: Translation.tr("Social"), icon: "group", tone: "primary" },
+        "CATEGORY_PROMOTIONS": { key: "promotions", name: Translation.tr("Promotions"), icon: "sell", tone: "secondary" },
+        "CATEGORY_UPDATES": { key: "updates", name: Translation.tr("Updates"), icon: "info", tone: "neutral" },
+        "CATEGORY_FORUMS": { key: "forums", name: Translation.tr("Forums"), icon: "forum", tone: "neutral" },
+        "CATEGORY_PURCHASES": { key: "purchases", name: Translation.tr("Purchases"), icon: "shopping_bag", tone: "neutral" }
+    })
+
+    // The row's chip: the user's own label first (it says more than Gmail's
+    // automatic category), then the category.
+    function categoryOf(labelsString) {
+        if (!labelsString)
+            return null;
+        var ids = labelsString.split(",");
+        var tab = root.activeTab || "";
+        for (var k = 0; k < ids.length; k++) {
+            var id = ids[k].trim();
+            // Inside that label's own tab the chip says nothing new.
+            if (!id || tab === "label_" + id)
+                continue;
+            for (var j = 0; j < EmailService.labels.count; j++) {
+                var l = EmailService.labels.get(j);
+                if (l.id === id)
+                    return { key: "label_" + id, name: l.name, icon: "label", tone: "primary" };
+            }
+        }
+        for (var i = 0; i < ids.length; i++) {
+            var info = root.categoryInfo[ids[i].trim()];
+            // Inside that category's own tab the chip says nothing new.
+            if (info && info.key !== (root.activeTab || "").toLowerCase())
+                return info;
+        }
+        return null;
+    }
+
     function getCustomLabels(labelsList) {
         if (!labelsList)
             return [];
@@ -244,7 +281,7 @@ Item {
 
                         MaterialSymbol {
                             anchors.centerIn: parent
-                            text: root.activeTab === "spam" ? "report" : root.activeTab === "sent" ? "send" : root.activeTab === "search" ? "search" : root.activeTab.startsWith("label_") ? "label" : "inbox"
+                            text: (root.activeTab || "").toLowerCase() === "spam" ? "report" : (root.activeTab || "").toLowerCase() === "sent" ? "send" : (root.activeTab || "").toLowerCase() === "search" ? "search" : (root.activeTab || "").toLowerCase().startsWith("label_") ? "label" : "inbox"
                             iconSize: 80
                             color: Appearance.colors.colOnSurfaceVariant
                         }
@@ -260,7 +297,7 @@ Item {
 
                             StyledText {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: root.activeTab === "spam" ? Translation.tr("No Spam Found") : root.activeTab === "sent" ? Translation.tr("No Sent Messages") : root.activeTab === "search" ? Translation.tr("No Results Found") : root.activeTab.startsWith("label_") ? Translation.tr("No Messages for this Label") : Translation.tr("Your Inbox is Clean")
+                                text: (root.activeTab || "").toLowerCase() === "spam" ? Translation.tr("No Spam Found") : (root.activeTab || "").toLowerCase() === "sent" ? Translation.tr("No Sent Messages") : (root.activeTab || "").toLowerCase() === "search" ? Translation.tr("No Results Found") : (root.activeTab || "").toLowerCase().startsWith("label_") ? Translation.tr("No Messages for this Label") : Translation.tr("Your Inbox is Clean")
                                 font.pixelSize: 32
                                 font.weight: Font.Bold
                                 color: Appearance.colors.colOnSurface
@@ -268,7 +305,7 @@ Item {
 
                             StyledText {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: root.activeTab === "spam" ? Translation.tr("Looks like you're safe from junk for now.") : root.activeTab === "sent" ? Translation.tr("You haven't sent any emails from this account yet.") : root.activeTab === "search" ? Translation.tr("Try adjusting your filters or keywords.") : Translation.tr("You've cleared everything. Enjoy the peace!")
+                                text: (root.activeTab || "").toLowerCase() === "spam" ? Translation.tr("Looks like you're safe from junk for now.") : (root.activeTab || "").toLowerCase() === "sent" ? Translation.tr("You haven't sent any emails from this account yet.") : (root.activeTab || "").toLowerCase() === "search" ? Translation.tr("Try adjusting your filters or keywords.") : Translation.tr("You've cleared everything. Enjoy the peace!")
                                 font.pixelSize: Appearance.font.pixelSize.larger
                                 color: Appearance.colors.colOnSurfaceVariant
                                 opacity: 0.8
@@ -284,12 +321,12 @@ Item {
                             colBackground: Appearance.colors.colPrimary
                             colBackgroundHover: Appearance.colors.colPrimaryHover
                             colRipple: Appearance.colors.colPrimaryActive
-                            visible: root.activeTab === "inbox" || root.activeTab === "spam"
+                            visible: (root.activeTab || "").toLowerCase() === "inbox" || (root.activeTab || "").toLowerCase() === "spam"
 
                             onClicked: {
-                                if (root.activeTab === "inbox") {
+                                if ((root.activeTab || "").toLowerCase() === "inbox") {
                                     root.composeRequested();
-                                } else if (root.activeTab === "spam") {
+                                } else if ((root.activeTab || "").toLowerCase() === "spam") {
                                     EmailService.syncLabel("spam", 0, true);
                                 }
                             }
@@ -297,7 +334,7 @@ Item {
                             StyledText {
                                 id: ctaLabel
                                 anchors.centerIn: parent
-                                text: root.activeTab === "spam" ? Translation.tr("Sync Spam") : Translation.tr("Compose Email")
+                                text: (root.activeTab || "").toLowerCase() === "spam" ? Translation.tr("Sync Spam") : Translation.tr("Compose Email")
                                 font.weight: Font.Bold
                                 color: Appearance.colors.colOnPrimary
                             }
@@ -417,8 +454,8 @@ Item {
                         MaterialSymbol {
                             id: starIconSymbol
                             anchors.centerIn: parent
-                            text: root.activeTab === "trash" ? "restore" : "star"
-                            fill: root.activeTab === "trash" ? 1 : ((model.starred || cardRoot.swipeX >= cardRoot.starThreshold) ? 1 : 0)
+                            text: (root.activeTab || "").toLowerCase() === "trash" ? "restore" : "star"
+                            fill: (root.activeTab || "").toLowerCase() === "trash" ? 1 : ((model.starred || cardRoot.swipeX >= cardRoot.starThreshold) ? 1 : 0)
                             iconSize: cardRoot.swipeX >= cardRoot.starThreshold ? 42 : 32
                             color: Appearance.colors.colOnTertiary
                             Behavior on iconSize {
@@ -444,8 +481,8 @@ Item {
 
                         MaterialSymbol {
                             anchors.centerIn: parent
-                            text: cardRoot.confirmDeleteMode ? "check" : (root.activeTab === "trash" ? "delete_forever" : "delete")
-                            fill: (cardRoot.confirmDeleteMode || root.activeTab === "trash" || cardRoot.swipeX <= cardRoot.deleteThreshold) ? 1 : 0
+                            text: cardRoot.confirmDeleteMode ? "check" : ((root.activeTab || "").toLowerCase() === "trash" ? "delete_forever" : "delete")
+                            fill: (cardRoot.confirmDeleteMode || (root.activeTab || "").toLowerCase() === "trash" || cardRoot.swipeX <= cardRoot.deleteThreshold) ? 1 : 0
                             iconSize: (cardRoot.swipeX <= cardRoot.deleteThreshold || cardRoot.confirmDeleteMode) ? 42 : 32
                             color: Appearance.colors.colOnError
                             Behavior on iconSize {
@@ -769,7 +806,7 @@ Item {
                                         spacing: EmailService.compactMode ? 2 : 4
 
                                         StyledText {
-                                            visible: root.activeTab === "all_inboxes" && model.recipientAccount !== "" && !EmailService.compactMode
+                                            visible: (root.activeTab || "").toLowerCase() === "all_inboxes" && model.recipientAccount !== "" && !EmailService.compactMode
                                             text: model.recipientAccount
                                             font.pixelSize: Appearance.font.pixelSize.smallest
                                             font.weight: Font.DemiBold
@@ -792,6 +829,50 @@ Item {
                                                 color: Appearance.colors.colOnSurface
                                                 elide: Text.ElideRight
                                                 maximumLineCount: 1
+                                            }
+
+                                            // Label chip: user label, else category (Social, Promotions...)
+                                            Rectangle {
+                                                id: categoryChip
+                                                readonly property var category: root.categoryOf(model.labelsString)
+                                                readonly property bool iconOnly: EmailService.compactMode
+                                                visible: category !== null
+                                                Layout.alignment: Qt.AlignVCenter
+                                                Layout.preferredHeight: dateText.implicitHeight + 4
+                                                Layout.preferredWidth: iconOnly ? Layout.preferredHeight : categoryChipRow.implicitWidth + 16
+                                                radius: Appearance.rounding.full
+                                                antialiasing: true
+                                                color: !category ? "transparent"
+                                                    : category.tone === "primary" ? Appearance.colors.colPrimaryContainer
+                                                    : category.tone === "secondary" ? Appearance.colors.colSecondaryContainer
+                                                    : Appearance.colors.colSurfaceContainerHighest
+                                                readonly property color contentColor: !category ? "transparent"
+                                                    : category.tone === "primary" ? Appearance.colors.colOnPrimaryContainer
+                                                    : category.tone === "secondary" ? Appearance.colors.colOnSecondaryContainer
+                                                    : Appearance.colors.colOnSurfaceVariant
+
+                                                RowLayout {
+                                                    id: categoryChipRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 4
+
+                                                    MaterialSymbol {
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        text: categoryChip.category ? categoryChip.category.icon : ""
+                                                        iconSize: Appearance.font.pixelSize.small
+                                                        color: categoryChip.contentColor
+                                                        fill: 1
+                                                    }
+
+                                                    StyledText {
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        visible: !categoryChip.iconOnly
+                                                        text: categoryChip.category ? categoryChip.category.name : ""
+                                                        font.pixelSize: Appearance.font.pixelSize.small
+                                                        font.weight: Font.Medium
+                                                        color: categoryChip.contentColor
+                                                    }
+                                                }
                                             }
 
                                             MaterialSymbol {
@@ -957,7 +1038,7 @@ Item {
                                         dismissAnim.start();
                                     }
                                 } else if (cardRoot.swipeX >= cardRoot.starThreshold) {
-                                    if (root.activeTab === "trash") {
+                                    if ((root.activeTab || "").toLowerCase() === "trash") {
                                         restoreAnim.start();
                                     } else {
                                         starAnim.start();
@@ -973,7 +1054,7 @@ Item {
                                     cardRoot.dismissed = true;
                                     dismissAnim.start();
                                 } else if (cardRoot.swipeX > 20 && event.x < cardRoot.swipeX) {
-                                    if (root.activeTab === "trash") {
+                                    if ((root.activeTab || "").toLowerCase() === "trash") {
                                         restoreAnim.start();
                                     } else {
                                         starAnim.start();
@@ -1042,7 +1123,7 @@ Item {
                             script: {
                                 root.swipingIndex = -1;
                                 root.activeSwipeX = 0;
-                                if (root.activeTab === "trash") {
+                                if ((root.activeTab || "").toLowerCase() === "trash") {
                                     EmailService.deleteMessagePermanent(dismissAnim.targetId);
                                 } else {
                                     EmailService.trashMessage(dismissAnim.targetId);

@@ -17,14 +17,14 @@ AbstractBackgroundWidget {
 
     configEntryName: "resource_ram_pill"
 
-    visibleWhenLocked: root.lockBehavior === "keep"
+    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "custom"
                     || root.lockBehavior === "center"
                     || root.lockBehavior === "lockOnly"
 
     opacity: {
         if (root.lockBehavior === "lockOnly")
-            return GlobalStates.screenLocked ? 1 : 0;
-        if (GlobalStates.screenLocked && !visibleWhenLocked)
+            return root.lockLookHere ? 1 : 0;
+        if (root.lockLookHere && !visibleWhenLocked)
             return 0;
         return 1;
     }
@@ -56,7 +56,7 @@ AbstractBackgroundWidget {
     Rectangle {
         anchors.fill: parent
         radius: Appearance.rounding.windowRounding
-        color: WidgetColorScheme.cardBgColor
+        color: WidgetColorScheme.tintBackground(WidgetColorScheme.cardBgColor)
 
         Item {
             anchors.fill: parent

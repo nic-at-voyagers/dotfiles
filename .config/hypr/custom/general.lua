@@ -14,21 +14,21 @@ hl.curve("gits_scan", {type = "bezier", points = {{0.4, 0}, {0.2, 1}}})
 -- Configs
 -- windows
 hl.animation({leaf = "windows", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 55%"})
-hl.animation({leaf = "windowsIn", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 55%"})
-hl.animation({leaf = "windowsOut", enabled = true, speed = prod(2), bezier = "gits_delete", style = "popinfade 30%"})
+hl.animation({leaf = "windowsIn", enabled = true, speed = prod(5), bezier = "gits_lock", style = "popin 55%"})
+hl.animation({leaf = "windowsOut", enabled = true, speed = prod(7), bezier = "gits_delete", style = "popinfade 30%"})
 hl.animation({leaf = "windowsMove", enabled = true, speed = prod(3.5), bezier = "gits_lock"})
 hl.animation({leaf = "fade", enabled = true, speed = prod(2.5), bezier = "gits_scan"})
 hl.animation({leaf = "fadeIn", enabled = true, speed = prod(2), bezier = "gits_scan"})
 hl.animation({leaf = "fadeOut", enabled = true, speed = prod(1.6), bezier = "gits_delete"})
 
 -- layers
-hl.animation({leaf = "layersIn", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 70%"})
-hl.animation({leaf = "layersOut", enabled = true, speed = prod(1.8), bezier = "gits_delete", style = "fade"})
-hl.animation({leaf = "fadeLayersIn", enabled = true, speed = prod(2), bezier = "gits_scan"})
-hl.animation({leaf = "fadeLayersOut", enabled = true, speed = prod(1.5), bezier = "gits_delete"})
+-- hl.animation({leaf = "layersIn", enabled = true, speed = prod(3), bezier = "gits_lock", style = "popin 70%"})
+-- hl.animation({leaf = "layersOut", enabled = true, speed = prod(1.8), bezier = "gits_delete", style = "fade"})
+-- hl.animation({leaf = "fadeLayersIn", enabled = true, speed = prod(2), bezier = "gits_scan"})
+-- hl.animation({leaf = "fadeLayersOut", enabled = true, speed = prod(1.5), bezier = "gits_delete"})
 
 -- workspace
-hl.animation({ leaf = "workspaces", enabled = true, speed = 3, bezier = "gits_lock", style = "slidefade 60%"})
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "gits_lock", style = "slidefade 60%"})
 -- specialWorkspace
 hl.animation({leaf = "specialWorkspace", enabled = true, speed = prod(3), bezier = "gits_zap", style = "slidefadevert 12%"})
 -- zoom

@@ -10,6 +10,7 @@ import quopri
 import time
 import argparse
 from pathlib import Path
+from datetime import date
 
 # Try importing Gio for efficient file watching
 try:
@@ -32,6 +33,12 @@ def get_kpeoplevcard_root():
         root = Path.home() / ".local" / "share" / "kpeoplevcard"
     return root
 
+def has_vcf_files(dir_path):
+    try:
+        return any(p.is_file() for p in dir_path.glob("*.vcf"))
+    except Exception:
+        return False
+
 def find_device_directory(target_device_id=None):
     root = get_kpeoplevcard_root()
     if not root.exists() or not root.is_dir():
@@ -41,11 +48,23 @@ def find_device_directory(target_device_id=None):
     if not dirs:
         return None
 
+    matched_target_dir = None
     if target_device_id:
         target_name = f"kdeconnect-{target_device_id}"
         for d in dirs:
             if d.name == target_name or target_device_id in d.name:
-                return d
+                if has_vcf_files(d):
+                    return d
+                if matched_target_dir is None:
+                    matched_target_dir = d
+
+    populated_dirs = [d for d in dirs if has_vcf_files(d)]
+    if populated_dirs:
+        populated_dirs.sort(key=lambda d: d.stat().st_mtime, reverse=True)
+        return populated_dirs[0]
+
+    if matched_target_dir is not None:
+        return matched_target_dir
 
     # Pick the most recently modified directory if no exact match
     dirs.sort(key=lambda d: d.stat().st_mtime, reverse=True)
@@ -75,6 +94,29 @@ def looks_like_number(text):
     stripped = re.sub(r'[\s\-\(\)\.\/]', '', text)
     return bool(re.fullmatch(r'\+?\d+', stripped))
 
+def parse_birthday(value):
+    """Return a JSON-friendly BDAY shape, or None for malformed values.
+
+    Android/KDE Connect exports both complete ISO dates and vCard's
+    yearless ``--MM-DD`` form.  Time suffixes are deliberately ignored: a
+    birthday is a calendar day, never an instant in a timezone.
+    """
+    raw = unescape_vcard_val(value)
+    match = re.search(r'(?:(\d{4})-)?(\d{2})-(\d{2})(?:T.*)?$', raw)
+    if not match:
+        return None
+
+    year_text, month_text, day_text = match.groups()
+    year = int(year_text) if year_text else None
+    month = int(month_text)
+    day = int(day_text)
+    try:
+        # 2000 keeps Feb 29 valid when the vCard intentionally omits a year.
+        date(year if year is not None else 2000, month, day)
+    except ValueError:
+        return None
+    return {"year": year, "month": month, "day": day}
+
 def parse_vcard_file(file_path, source_id):
     try:
         content = file_path.read_text(encoding='utf-8', errors='replace')
@@ -100,6 +142,7 @@ def parse_vcard_file(file_path, source_id):
     emails = []
     photo_data = None
     photo_ext = "jpg"
+    birthday = None
 
     for line in unfolded_lines:
         line = line.strip()
@@ -146,6 +189,8 @@ def parse_vcard_file(file_path, source_id):
                     rev = int(rev_str[:10])
             except Exception:
                 pass
+        elif key == "BDAY":
+            birthday = parse_birthday(val)
         elif key == "TEL":
             phone_val = unescape_vcard_val(val)
             if phone_val:
@@ -252,6 +297,7 @@ def parse_vcard_file(file_path, source_id):
         "phones": phones,
         "emails": emails,
         "avatarPath": avatar_path,
+        "birthday": birthday,
         "source": source_id,
         "nameless": nameless,
         "mtime": mtime

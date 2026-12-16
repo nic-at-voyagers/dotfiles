@@ -1,3 +1,4 @@
+import qs
 import qs.modules.ii.bar.popups.sports
 import QtQuick
 import QtQuick.Layouts
@@ -10,6 +11,11 @@ MouseArea {
     id: root
     property bool vertical: false
 
+    BarWidgetPalette {
+        id: widgetPalette
+        colorMode: Config.options.bar.sports.colorMode
+    }
+
     readonly property bool shouldBeVisible: Config.options.bar.sports.enable && SportsService.allGames.length > 0
     
     // Stable game for animations - prevents instant data swap during transitions
@@ -19,9 +25,49 @@ MouseArea {
     property bool internalVisible: shouldBeVisible
     visible: internalVisible || opacity > 0
     
-    implicitWidth: shouldBeVisible ? (vertical ? Appearance.sizes.verticalBarWidth : layout.implicitWidth + 8) : 0
-    implicitHeight: shouldBeVisible ? (vertical ? layoutVert.implicitHeight + 8 : Appearance.sizes.baseBarHeight) : 0
-    hoverEnabled: !Config.options.bar.tooltips.clickToShow
+    // Match events (goals and bookings) queue up and play one after another;
+    // the widget grows along the bar while a banner plays.
+    property var eventQueue: []
+    property var activeEvent: null
+    readonly property bool celebrating: activeEvent !== null
+    readonly property bool activeIsCard: activeEvent?.kind === "card"
+    readonly property real celebrationLength: activeIsCard ? (vertical ? 150 : 200) : (vertical ? 190 : 236)
+
+    function playNextEvent() {
+        if (eventQueue.length === 0) {
+            activeEvent = null;
+            return;
+        }
+        activeEvent = eventQueue[0];
+        eventQueue = eventQueue.slice(1);
+    }
+
+    function queueEvent(event) {
+        eventQueue = eventQueue.concat([event]);
+        if (!celebrating)
+            playNextEvent();
+    }
+
+    Connections {
+        target: SportsService
+        enabled: root.shouldBeVisible
+        function onGoalScored(goal) {
+            if (Config.options.bar.sports.goalAnimation)
+                root.queueEvent(Object.assign({ kind: "goal" }, goal));
+        }
+        function onCardShown(card) {
+            if (Config.options.bar.sports.cardAnimation)
+                root.queueEvent(Object.assign({ kind: "card" }, card));
+        }
+    }
+
+    implicitWidth: shouldBeVisible ? (vertical ? Appearance.sizes.verticalBarWidth : (celebrating ? Math.max(celebrationLength, (contentLoader.item?.implicitWidth ?? 0) + 8) : (contentLoader.item?.implicitWidth ?? 0) + 8)) : 0
+    implicitHeight: shouldBeVisible ? (vertical ? (celebrating ? Math.max(celebrationLength, (contentLoader.item?.implicitHeight ?? 0) + 8) : (contentLoader.item?.implicitHeight ?? 0) + 8) : Appearance.sizes.baseBarHeight) : 0
+    hoverEnabled: !BarInteraction.clickToShow
+
+    // Click-to-show gives the left click to the popup; cycling moves to the right button.
+    readonly property bool rightClickCycles: BarInteraction.cycleOnRightClick
+    acceptedButtons: rightClickCycles ? (Qt.LeftButton | Qt.RightButton) : Qt.LeftButton
 
     // Animation offsets
     property real verticalOffset: 0
@@ -115,7 +161,9 @@ MouseArea {
         }
     }
 
-    onClicked: {
+    onClicked: mouse => {
+        if (mouse.button !== (rightClickCycles ? Qt.RightButton : Qt.LeftButton))
+            return;
         SportsService.nextGame();
     }
 
@@ -123,159 +171,203 @@ MouseArea {
 
     Behavior on implicitWidth {
         enabled: root.isReady
-        NumberAnimation {
-            duration: Appearance.animation.elementMoveFast.duration
-            easing.type: Appearance.animation.elementMoveFast.type
-        }
+        animation: Appearance.animation.barResize.numberAnimation.createObject(this)
     }
 
     Behavior on implicitHeight {
         enabled: root.isReady
-        NumberAnimation {
-            duration: Appearance.animation.elementMoveFast.duration
-            easing.type: Appearance.animation.elementMoveFast.type
+        animation: Appearance.animation.barResize.numberAnimation.createObject(this)
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: root.celebrating
+        z: 1
+        sourceComponent: root.activeIsCard ? cardNoticeComponent : goalCelebrationComponent
+    }
+
+    Component {
+        id: goalCelebrationComponent
+        GoalCelebration {
+            goal: root.activeIsCard ? null : root.activeEvent
+            vertical: root.vertical
+            fromFarEdge: Config.options.bar.bottom
+            onFinished: root.playNextEvent()
         }
     }
 
-    RowLayout {
-        id: layout
-        visible: !root.vertical
-        anchors.centerIn: parent
-        spacing: 4
-        transform: Translate { x: root.horizontalOffset; y: root.verticalOffset }
-
-        MaterialShape {
-            Layout.alignment: Qt.AlignVCenter
-            shapeString: "Cookie7Sided"
-            color: Appearance.colors.colSecondaryContainer
-            implicitSize: Appearance.sizes.baseBarHeight - 8
-            StyledImage {
-                anchors.centerIn: parent
-                width: parent.implicitSize - 14
-                height: parent.implicitSize - 14
-                source: root.displayGame ? root.displayGame.home.logo : ""
-            }
-        }
-
-        Rectangle {
-            id: statusPill
-            Layout.alignment: Qt.AlignVCenter
-            Layout.preferredHeight: Appearance.sizes.baseBarHeight - 14
-            Layout.preferredWidth: Math.max(statusText.implicitWidth + 16, 30)
-            radius: Appearance.rounding.full
-            color: Appearance.colors.colPrimary
-            
-            StyledText {
-                id: statusText
-                anchors.centerIn: parent
-                // If game state is "in" (active), show score. Otherwise show full status (time/date)
-                text: root.displayGame ? (root.displayGame.state === "in" ? `${root.displayGame.home.score} - ${root.displayGame.away.score}` : root.displayGame.status) : ""
-                font.pixelSize: 10
-                font.weight: Font.Black
-                color: Appearance.colors.colOnPrimary
-                animateChange: true
-            }
-        }
-
-        MaterialShape {
-            Layout.alignment: Qt.AlignVCenter
-            shapeString: "Cookie7Sided"
-            color: Appearance.colors.colSecondaryContainer
-            implicitSize: Appearance.sizes.baseBarHeight - 8
-            StyledImage {
-                anchors.centerIn: parent
-                width: parent.implicitSize - 14
-                height: parent.implicitSize - 14
-                source: root.displayGame ? root.displayGame.away.logo : ""
-            }
+    Component {
+        id: cardNoticeComponent
+        CardNotice {
+            card: root.activeIsCard ? root.activeEvent : null
+            vertical: root.vertical
+            fromFarEdge: Config.options.bar.bottom
+            onFinished: root.playNextEvent()
         }
     }
 
-    // Vertical Material
-    ColumnLayout {
-        id: layoutVert
-        visible: root.vertical
-        anchors {
-            top: parent.top
-            topMargin: 4
-            horizontalCenter: parent.horizontalCenter
-        }
-        spacing: 6
-        transform: Translate { x: root.horizontalOffset; y: root.verticalOffset }
+    // Lazy single-orientation content: avoids constructing 4 MaterialShapes +
+    // 4 StyledImages when no games are active or for the unused orientation.
+    Loader {
+        id: contentLoader
+        active: root.internalVisible
+        anchors.centerIn: root.vertical ? undefined : parent
+        anchors.top: root.vertical ? parent.top : undefined
+        anchors.topMargin: root.vertical ? 4 : 0
+        anchors.horizontalCenter: root.vertical ? parent.horizontalCenter : undefined
+        sourceComponent: root.vertical ? layoutVertComp : layoutHorizComp
+    }
 
-        // Home Team
-        ColumnLayout {
-            spacing: 2
-            Layout.alignment: Qt.AlignHCenter
+    Component {
+        id: layoutHorizComp
+        RowLayout {
+            id: layout
+            opacity: root.celebrating ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            spacing: 4
+            transform: Translate { x: root.horizontalOffset; y: root.verticalOffset }
+
             MaterialShape {
-                Layout.alignment: Qt.AlignHCenter
+                Layout.alignment: Qt.AlignVCenter
                 shapeString: "Cookie7Sided"
-                color: Appearance.colors.colSecondaryContainer
-                implicitSize: Appearance.sizes.verticalBarWidth - 8
+                color: widgetPalette.colBackgroundVariant
+                implicitSize: Appearance.sizes.baseBarHeight - 8
                 StyledImage {
                     anchors.centerIn: parent
-                    width: parent.implicitSize - 12
-                    height: parent.implicitSize - 12
+                    width: parent.implicitSize - 14
+                    height: parent.implicitSize - 14
                     source: root.displayGame ? root.displayGame.home.logo : ""
+                    cache: false
                 }
             }
-            StyledText {
-                Layout.alignment: Qt.AlignHCenter
-                text: root.displayGame ? root.displayGame.home.score : ""
-                font.pixelSize: 12
-                font.weight: Font.Black
-                color: Appearance.colors.colOnSurface
-                visible: root.displayGame ? root.displayGame.state !== "pre" : false
-                animateChange: true
-            }
-        }
 
-        // Status
-        Rectangle {
-            Layout.alignment: Qt.AlignHCenter
-            implicitWidth: Appearance.sizes.verticalBarWidth - 8
-            implicitHeight: 20 // Fixed height is probably okay here for vertical flow
-            radius: Appearance.rounding.full
-            color: Appearance.colors.colPrimary
-            StyledText {
-                anchors.centerIn: parent
-                text: root.displayGame ? (root.displayGame.state === "in" ? root.displayGame.status : root.displayGame.status.split(" ")[0]) : ""
-                font.pixelSize: 8
-                font.weight: Font.Black
-                color: Appearance.colors.colOnPrimary
-                animateChange: true
-            }
-        }
+            Rectangle {
+                id: statusPill
+                Layout.alignment: Qt.AlignVCenter
+                Layout.preferredHeight: Appearance.sizes.baseBarHeight - 14
+                Layout.preferredWidth: Math.max(statusText.implicitWidth + 16, 30)
+                radius: Appearance.rounding.full
+                color: root.containsMouse ? widgetPalette.colBackgroundHover : widgetPalette.colBackground
 
-        // Away Team
-        ColumnLayout {
-            spacing: 2
-            Layout.alignment: Qt.AlignHCenter
-            StyledText {
-                Layout.alignment: Qt.AlignHCenter
-                text: root.displayGame ? root.displayGame.away.score : ""
-                font.pixelSize: 12
-                font.weight: Font.Black
-                color: Appearance.colors.colOnSurface
-                visible: root.displayGame ? root.displayGame.state !== "pre" : false
-                animateChange: true
+                AnimatedStyledText {
+                    id: statusText
+                    anchors.centerIn: parent
+                    text: root.displayGame ? (root.displayGame.state === "in" ? `${root.displayGame.home.score} - ${root.displayGame.away.score}` : root.displayGame.status) : ""
+                    font.pixelSize: 10
+                    font.weight: Font.Black
+                    color: widgetPalette.colOnBackground
+                    animateChange: true
+                }
             }
+
             MaterialShape {
-                Layout.alignment: Qt.AlignHCenter
+                Layout.alignment: Qt.AlignVCenter
                 shapeString: "Cookie7Sided"
-                color: Appearance.colors.colSecondaryContainer
-                implicitSize: Appearance.sizes.verticalBarWidth - 8
+                color: widgetPalette.colBackgroundVariant
+                implicitSize: Appearance.sizes.baseBarHeight - 8
                 StyledImage {
                     anchors.centerIn: parent
-                    width: parent.implicitSize - 12
-                    height: parent.implicitSize - 12
+                    width: parent.implicitSize - 14
+                    height: parent.implicitSize - 14
                     source: root.displayGame ? root.displayGame.away.logo : ""
+                    cache: false
                 }
             }
         }
     }
 
-    SportsPopup {
-        hoverTarget: root
+    Component {
+        id: layoutVertComp
+        ColumnLayout {
+            id: layoutVert
+            opacity: root.celebrating ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            spacing: 6
+            transform: Translate { x: root.horizontalOffset; y: root.verticalOffset }
+
+            // Home Team
+            ColumnLayout {
+                spacing: 2
+                Layout.alignment: Qt.AlignHCenter
+                MaterialShape {
+                    Layout.alignment: Qt.AlignHCenter
+                    shapeString: "Cookie7Sided"
+                    color: widgetPalette.colBackgroundVariant
+                    implicitSize: Appearance.sizes.verticalBarWidth - 8
+                    StyledImage {
+                        anchors.centerIn: parent
+                        width: parent.implicitSize - 12
+                        height: parent.implicitSize - 12
+                        source: root.displayGame ? root.displayGame.home.logo : ""
+                        cache: false
+                    }
+                }
+                AnimatedStyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: root.displayGame ? root.displayGame.home.score : ""
+                    font.pixelSize: 12
+                    font.weight: Font.Black
+                    color: widgetPalette.colBare
+                    visible: root.displayGame ? root.displayGame.state !== "pre" : false
+                    animateChange: true
+                }
+            }
+
+            // Status
+            Rectangle {
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: Appearance.sizes.verticalBarWidth - 8
+                implicitHeight: 20
+                radius: Appearance.rounding.full
+                color: root.containsMouse ? widgetPalette.colBackgroundHover : widgetPalette.colBackground
+                AnimatedStyledText {
+                    anchors.centerIn: parent
+                    text: root.displayGame ? (root.displayGame.state === "in" ? root.displayGame.status : root.displayGame.status.split(" ")[0]) : ""
+                    font.pixelSize: 8
+                    font.weight: Font.Black
+                    color: widgetPalette.colOnBackground
+                    animateChange: true
+                }
+            }
+
+            // Away Team
+            ColumnLayout {
+                spacing: 2
+                Layout.alignment: Qt.AlignHCenter
+                AnimatedStyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: root.displayGame ? root.displayGame.away.score : ""
+                    font.pixelSize: 12
+                    font.weight: Font.Black
+                    color: widgetPalette.colBare
+                    visible: root.displayGame ? root.displayGame.state !== "pre" : false
+                    animateChange: true
+                }
+                MaterialShape {
+                    Layout.alignment: Qt.AlignHCenter
+                    shapeString: "Cookie7Sided"
+                    color: widgetPalette.colBackgroundVariant
+                    implicitSize: Appearance.sizes.verticalBarWidth - 8
+                    StyledImage {
+                        anchors.centerIn: parent
+                        width: parent.implicitSize - 12
+                        height: parent.implicitSize - 12
+                        source: root.displayGame ? root.displayGame.away.logo : ""
+                        cache: false
+                    }
+                }
+            }
+        }
+    }
+
+    PopupLoader {
+        id: popupLoader
+        // Do not construct the StyledPopup interaction/window graph until
+        // the sports widget is actually approached or clicked.
+        active: (root.shouldBeVisible || GlobalStates.isBarPopupOpen("sports", root.screen?.name)) && BarInteraction.enablePopups
+            && (BarInteraction.clickToShow || root.containsMouse || held)
+        sourceComponent: SportsPopup {
+            hoverTarget: root
+        }
     }
 }

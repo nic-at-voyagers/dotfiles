@@ -13,7 +13,7 @@ GridLayout {
     rowSpacing: Appearance.rounding.small
     Layout.fillWidth: true
 
-    readonly property list<string> builtInColorSchemes: ["angel_light", "angel", "ayu", "cobalt2", "cursor", "dracula", "flexoki", "frappe", "github", "gruvbox", "kanagawa", "latte", "macchiato", "material_ocean", "matrix", "mercury", "mocha", "nord", "nothing_os", "open_code", "orng", "osaka_jade", "rose_pine", "sakura", "samurai", "synthwave84", "vercel", "vesper", "zen_burn", "zen_garden"]
+    readonly property list<string> builtInColorSchemes: ["samurai", "nothing_os", "thinkpad", "bauhaus", "orng", "braun", "teenage_engineering", "frappe", "macchiato", "flexoki", "open_code", "gruvbox_hard", "vesper", "angel_light", "angel", "ayu", "gruvbox_material", "melange", "amber_crt", "gruvbox", "kodak", "monokai_pro", "hazard", "gruber_darker", "game_boy", "everforest", "gruvbox_soft", "matrix", "poimandres", "osaka_jade", "synthwave84", "zen_burn", "cursor", "nord", "solarized", "one_dark", "cobalt2", "github", "vercel", "legal_pad", "kanagawa", "material_ocean", "tokyo_night", "mercury", "dracula", "latte", "rose_pine", "mocha", "oxocarbon", "sakura", "blueprint", "zen_garden"]
     property list<string> customColorSchemes: Config.options.appearance.customColorSchemes ?? []
     readonly property list<string> wallpaperColorSchemes: ["scheme-auto", "scheme-content", "scheme-tonal-spot", "scheme-fidelity", "scheme-intense", "scheme-vibrant", "scheme-fruit-salad", "scheme-expressive", "scheme-rainbow", "scheme-neutral", "scheme-monochrome"]
 

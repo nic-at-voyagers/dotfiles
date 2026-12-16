@@ -8,6 +8,7 @@ import Quickshell.Wayland
 import qs
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.dock
 import qs.services
 
 import "./widgets"
@@ -84,7 +85,9 @@ Item {
     // The compositor frame is intentionally captured above display size so
     // the small dock surface stays readable after the requested crop/zoom.
     readonly property real previewZoom: 1.55
-    readonly property real captureResolutionScale: Math.max(5.0, root.screen?.devicePixelRatio ?? 1.0)
+    // A 5x target made every live frame much larger than the dock surface.
+    // Keep one device-pixel minimum while capping the compositor workload.
+    readonly property real captureResolutionScale: Math.min(2.0, Math.max(1.0, root.screen?.devicePixelRatio ?? 1.0))
     readonly property real overlayInset: Math.max(3, Math.round(root.dotMarginV * 0.45))
     readonly property real widgetRadius: (Config.options?.dock?.widgetRadius ?? -1) >= 0
         ? Config.options.dock.widgetRadius
@@ -95,11 +98,25 @@ Item {
     implicitWidth: width
     implicitHeight: height
     clip: true
+    // Magnified with the icons, at the muted share the dock keeps for a widget
+    // body: the delegate wrapper grows the slot by exactly the room this scale
+    // needs, so the neighbours slide instead of being drawn over.
+    readonly property real contentMagnification: root.dockContent ? root.dockContent._getSlotMagScale(root) : 1.0
+    scale: root.contentMagnification
+    transformOrigin: root.dockContent?.magnificationTransformOrigin ?? Item.Bottom
 
     function releaseCaptureNow() {
         captureTeardownTimer.stop();
         root.captureLease = false;
         DockLivePreviewService.releaseCapture(root.screenName);
+    }
+
+    Component.onDestruction: {
+        // The outer DockContent loader can destroy this item while the
+        // teardown timer is pending; do not leave the singleton's arbitration
+        // lease owned by a component that no longer exists.
+        if (root.captureLease)
+            DockLivePreviewService.releaseCapture(root.screenName);
     }
 
     function updateCaptureLease() {
@@ -252,8 +269,7 @@ Item {
         }
     }
 
-    // The preview is the entire widget surface. There is no card background
-    // or metadata column: only the rounded screencopy and a small app mark.
+    // The rounded preview fills the surface; only an unconfigured slot has a background.
     ClippingRectangle {
         id: horizontalSurface
         visible: !root.isVertical
@@ -264,7 +280,7 @@ Item {
         anchors.bottomMargin: root.dotMarginV
         radius: root.widgetRadius
         antialiasing: true
-        color: "transparent"
+        color: root.hasSelectedApp ? "transparent" : Appearance.colors.colLayer3
 
         Item {
             id: captureContent
@@ -328,6 +344,7 @@ Item {
             colBackgroundHover: Appearance.colors.colLayer1Hover
             colBackgroundActive: Appearance.colors.colLayer1Active
             contentItem: MaterialSymbol {
+                renderType: Text.CurveRendering
                 anchors.centerIn: parent
                 text: "keyboard_arrow_down"
                 iconSize: Math.max(Appearance.font.pixelSize.smallest, parent.height * 0.68)
@@ -356,6 +373,7 @@ Item {
         }
 
         MaterialSymbol {
+            renderType: Text.CurveRendering
             visible: !root.hasSelectedApp
             anchors.right: parent.right
             anchors.bottom: parent.bottom
@@ -399,6 +417,7 @@ Item {
         }
 
         MaterialSymbol {
+            renderType: Text.CurveRendering
             visible: !root.hasSelectedApp
             anchors.centerIn: parent
             text: "live_tv"

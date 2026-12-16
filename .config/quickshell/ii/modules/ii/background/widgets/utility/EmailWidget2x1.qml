@@ -54,7 +54,7 @@ AbstractBackgroundWidget {
     Rectangle {
         id: bgRect
         anchors.fill: parent
-        color: root.cardBgColor
+        color: WidgetColorScheme.tintBackground(root.cardBgColor)
         radius: Appearance.rounding.windowRounding
 
         layer.enabled: Config.options.background.widgets.enableInnerShadow ?? true
@@ -126,7 +126,7 @@ AbstractBackgroundWidget {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                GlobalStates.cheatsheetOpen = true;
+                                GlobalStates.openEmailApp("compose");
                             }
                         }
                     }
@@ -151,7 +151,7 @@ AbstractBackgroundWidget {
 
                         StyledText {
                             Layout.alignment: Qt.AlignHCenter
-                            text: !EmailService.authenticated ? Translation.tr("Log in via Cheatsheet") : (EmailService.loading ? Translation.tr("Syncing...") : Translation.tr("No messages"))
+                            text: !EmailService.authenticated ? Translation.tr("Log in via Email app") : (EmailService.loading ? Translation.tr("Syncing...") : Translation.tr("No messages"))
                             font.pixelSize: Appearance.font.pixelSize.small
                             color: root.subtextColorOnBg
                             horizontalAlignment: Text.AlignHCenter
@@ -237,9 +237,13 @@ AbstractBackgroundWidget {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                GlobalStates.cheatsheetOpen = true;
+                                GlobalStates.openEmailApp("inbox");
                             }
                         }
+                    }
+
+                    TouchpadScrollHandler {
+                        flickable: emailListView
                     }
                 }
             }

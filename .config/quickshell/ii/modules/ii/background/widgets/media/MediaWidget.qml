@@ -17,31 +17,55 @@ import qs.modules.ii.background.widgets
 AbstractBackgroundWidget {
     id: root
 
-    signal requestReset()
+    signal requestReset
 
     configEntryName: "media"
 
+    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "custom" || root.lockBehavior === "center" || root.lockBehavior === "lockOnly" || (Config.options.lock.centerWidget === "media")
+
+    property real lastStaticWidth: 240
+    property real lastStaticHeight: 240
+
+    implicitHeight: (typeof bgRoot !== 'undefined' && bgRoot.lockAnimationActive) ? lastStaticHeight : contentItem.implicitHeight
+    implicitWidth: (typeof bgRoot !== 'undefined' && bgRoot.lockAnimationActive) ? lastStaticWidth : contentItem.implicitWidth
+
+    onImplicitHeightChanged: {
+        if (typeof bgRoot === 'undefined' || !bgRoot.lockAnimationActive) {
+            lastStaticHeight = contentItem.implicitHeight;
+        }
+    }
+    onImplicitWidthChanged: {
+        if (typeof bgRoot === 'undefined' || !bgRoot.lockAnimationActive) {
+            lastStaticWidth = contentItem.implicitWidth;
+        }
+    }
+
     readonly property bool useAlbumColors: Config.options.background.widgets.media.useAlbumColors
-    readonly property bool useDynamicColors: root.useAlbumColors && root.currentPlayer != null 
+    readonly property bool useDynamicColors: root.useAlbumColors && root.currentPlayer != null
     readonly property bool showPreviousToggle: Config.options.background.widgets.media.showPreviousToggle
     readonly property bool hideAllButtons: Config.options.background.widgets.media.hideAllButtons
     readonly property bool showRestButtons: hideAllButtons ? hovering : true
 
     readonly property var playerList: MprisController.players
 
-    // not using for now, but could be useful in the future 
+    // not using for now, but could be useful in the future
     property var filteredPlayerList: playerList.filter(player => player != null && player.trackAlbum != "")
-    
-    property MprisPlayer currentPlayer : MprisController.activePlayer
-    property var artUrl: currentPlayer?.trackArtUrl
-    property string artDownloadLocation: Directories.coverArt
-    property string artFileName: Qt.md5(artUrl)
-    property string artFilePath: `${artDownloadLocation}/${artFileName}`
 
-    property real widgetSize: 200
+    property MprisPlayer currentPlayer: MprisController.activePlayer
+    property string artUrl: MprisController.artUrl
+
+    property real widgetSize: 240
     property real controlsSize: 55
     property real buttonIconSize: 30
     property bool showSwitchButton: false
+    // The glow is a static stack of the selected shape. Each larger, more
+    // transparent silhouette forms one band of the falloff; no effect texture
+    // is involved, so the background window cannot leak a rectangular buffer.
+    readonly property real glowPadding: Math.max(Appearance.rounding.large, root.widgetSize * 0.16)
+    readonly property real glowOpacity: Config.options.background.widgets.media.glow.enable
+        // The band alphas add where their silhouettes overlap. Capping the
+        // shared strength preserves a soft edge even at the highest setting.
+        ? Math.min(0.6, 0.035 * Config.options.background.widgets.media.glow.brightness) : 0
 
     property color artDominantColor: ColorUtils.mix((colorQuantizer?.colors[0] ?? Appearance.colors.colPrimary), Appearance.colors.colPrimaryContainer, 0.8) || Appearance.m3colors.m3secondaryContainer
     property QtObject blendedColors: AdaptedMaterialScheme {
@@ -49,88 +73,60 @@ AbstractBackgroundWidget {
     }
     property var dynamicColors: {
         return {
-            colPrimary: root.useDynamicColors                  ?  blendedColors.colPrimary                  : Appearance.colors.colPrimary,
-            colPrimaryBackground: root.useDynamicColors        ?  blendedColors.colPrimaryContainer         : Appearance.colors.colPrimaryContainer,
-            colPrimaryBackgroundHover: root.useDynamicColors   ?  blendedColors.colPrimaryContainerHover    : Appearance.colors.colPrimaryContainerHover,
-            colPrimaryRipple: root.useDynamicColors            ?  blendedColors.colPrimaryContainerActive   : Appearance.colors.colPrimaryContainerActive,
-
-            colSecondary: root.useDynamicColors                ?  blendedColors.colSecondary                : Appearance.colors.colSecondary,
-            colSecondaryBackground: root.useDynamicColors      ?  blendedColors.colSecondaryContainer       : Appearance.colors.colSecondaryContainer,
-            colSecondaryBackgroundHover: root.useDynamicColors ?  blendedColors.colSecondaryContainerHover  : Appearance.colors.colSecondaryContainerHover,
-            colSecondaryRipple: root.useDynamicColors          ?  blendedColors.colSecondaryContainerActive : Appearance.colors.colSecondaryContainerActive,
-
-            colTertiary: root.useDynamicColors                 ? blendedColors.colTertiary                  : Appearance.colors.colTertiary,
-            colTertiaryBackground: root.useDynamicColors       ? blendedColors.colTertiaryContainer         : Appearance.colors.colTertiaryContainer,
-            colTertiaryBackgroundHover: root.useDynamicColors  ? blendedColors.colTertiaryContainerHover    : Appearance.colors.colTertiaryContainerHover,
-            colTertiaryRipple: root.useDynamicColors           ? blendedColors.colTertiaryContainerActive   : Appearance.colors.colTertiaryContainerActive
-            
-        }
+            colPrimary: root.useDynamicColors ? blendedColors.colPrimary : Appearance.colors.colPrimary,
+            colPrimaryBackground: root.useDynamicColors ? blendedColors.colPrimaryContainer : Appearance.colors.colPrimaryContainer,
+            colPrimaryBackgroundHover: root.useDynamicColors ? blendedColors.colPrimaryContainerHover : Appearance.colors.colPrimaryContainerHover,
+            colPrimaryRipple: root.useDynamicColors ? blendedColors.colPrimaryContainerActive : Appearance.colors.colPrimaryContainerActive,
+            colSecondary: root.useDynamicColors ? blendedColors.colSecondary : Appearance.colors.colSecondary,
+            colSecondaryBackground: root.useDynamicColors ? blendedColors.colSecondaryContainer : Appearance.colors.colSecondaryContainer,
+            colSecondaryBackgroundHover: root.useDynamicColors ? blendedColors.colSecondaryContainerHover : Appearance.colors.colSecondaryContainerHover,
+            colSecondaryRipple: root.useDynamicColors ? blendedColors.colSecondaryContainerActive : Appearance.colors.colSecondaryContainerActive,
+            colTertiary: root.useDynamicColors ? blendedColors.colTertiary : Appearance.colors.colTertiary,
+            colTertiaryBackground: root.useDynamicColors ? blendedColors.colTertiaryContainer : Appearance.colors.colTertiaryContainer,
+            colTertiaryBackgroundHover: root.useDynamicColors ? blendedColors.colTertiaryContainerHover : Appearance.colors.colTertiaryContainerHover,
+            colTertiaryRipple: root.useDynamicColors ? blendedColors.colTertiaryContainerActive : Appearance.colors.colTertiaryContainerActive
+        };
     }
 
-    property bool downloaded: false
-    property string displayedArtFilePath: root.downloaded ? Qt.resolvedUrl(artFilePath) : ""
+    // The config page writes canonical MaterialShape keys ("Circle",
+    // "Cookie9Sided", ...). Older configs stored lowercase values
+    // ("circle"/"square"/"cookie") that never matched MaterialShape's
+    // shapeMap, so every option silently rendered as a Circle — normalize
+    // them here instead of shipping a one-shot migration.
+    readonly property string backgroundShape: {
+        const raw = Config.options.background.widgets.media.backgroundShape ?? "Circle";
+        const legacy = { "circle": "Circle", "square": "Square", "cookie": "Cookie9Sided" };
+        return legacy[raw] ?? raw;
+    }
 
-    property list<real> visualizerPoints: [] 
+    readonly property string displayedArtFilePath: CoverArt.source(root.artUrl)
+    readonly property bool downloaded: root.displayedArtFilePath !== ""
 
-    implicitHeight: contentItem.implicitHeight
-    implicitWidth: contentItem.implicitWidth
+    property list<real> visualizerPoints: Config.options.background.widgets.media.visualizer.enable ? CavaService.visualizerPoints : []
 
     // 'Switch button' visiblity on hover
     property bool hovering: false
     hoverEnabled: true
     onEntered: {
-        hovering = true
+        hovering = true;
     }
     onExited: {
-        hovering = false
+        hovering = false;
     }
-        
+
     allowMiddleClick: true
-    onClicked: (event) => {
+    onClicked: event => {
         if (event.button === Qt.MiddleButton) {
-            root.requestReset()
+            root.requestReset();
         }
     }
 
-    onArtFilePathChanged: updateArt()
 
     function nextPlayer() {
-        root.currentPlayer = root.playerList[(root.playerList.indexOf(root.currentPlayer) + 1) % root.playerList.length]
+        root.currentPlayer = root.playerList[(root.playerList.indexOf(root.currentPlayer) + 1) % root.playerList.length];
     }
 
-    function updateArt() {
-        coverArtDownloader.targetFile = root.artUrl 
-        coverArtDownloader.artFilePath = root.artFilePath
-        root.downloaded = false
-        coverArtDownloader.running = true
-    }
 
-    Process { // Cover art downloader
-        id: coverArtDownloader
-        property string targetFile: root.artUrl
-        property string artFilePath: root.artFilePath
-        command: [ "bash", "-c", `[ -f ${artFilePath} ] || curl -sSL '${targetFile}' -o '${artFilePath}'` ]
-        onExited: (exitCode, exitStatus) => {
-            root.downloaded = true
-        }
-    }
-
-    Process {
-        id: cavaProc
-        running: Config.options.background.widgets.media.visualizer.enable
-        onRunningChanged: {
-            if (!cavaProc.running) {
-                root.visualizerPoints = [];
-            }
-        }
-        command: ["cava", "-p", `${FileUtils.trimFileProtocol(Directories.scriptPath)}/cava/raw_output_config.txt`]
-        stdout: SplitParser {
-            onRead: data => {
-                let points = data.split(";").map(p => parseFloat(p.trim())).filter(p => !isNaN(p));
-                root.visualizerPoints = points;
-            }
-        }
-    }
 
     ColorQuantizer {
         id: colorQuantizer
@@ -145,30 +141,42 @@ AbstractBackgroundWidget {
         implicitWidth: root.widgetSize
         implicitHeight: root.widgetSize
 
-    
-        Image { // using a loader somehow breaks the image
-            id: blurredArt
+        // A direct MaterialShape halo is deliberately used instead of any
+        // blur effect. Both the old compatibility shadow and the native blur
+        // could leak their offscreen rectangular buffer on this window. These
+        // nested silhouettes are regular scene items, so their transparent
+        // pixels stay transparent and every outline still follows the selected
+        // Material shape.
+        Item {
+            id: artGlow
             anchors.fill: parent
-            source: root.displayedArtFilePath
-            sourceSize.width: contentItem.implicitWidth
-            sourceSize.height: sourceSize.width
-            fillMode: Image.PreserveAspectCrop
-            cache: false
-            antialiasing: true
-            asynchronous: true
+            visible: root.glowOpacity > 0.01
+            opacity: root.glowOpacity
 
-            opacity: Config.options.background.widgets.media.glow.enable ? 1 : 0
+            Repeater {
+                model: [
+                    { "spread": 1.0, "alpha": 0.055 },
+                    { "spread": 0.82, "alpha": 0.07 },
+                    { "spread": 0.64, "alpha": 0.09 },
+                    { "spread": 0.46, "alpha": 0.12 },
+                    { "spread": 0.28, "alpha": 0.16 },
+                    { "spread": 0.12, "alpha": 0.21 }
+                ]
+
+                delegate: MaterialShape {
+                    required property var modelData
+                    anchors.fill: parent
+                    anchors.margins: -root.glowPadding * modelData.spread
+                    shapeString: root.backgroundShape
+                    color: ColorUtils.transparentize(root.artDominantColor, 1 - modelData.alpha)
+                }
+            }
+
             Behavior on opacity {
                 animation: Appearance.animation.elementResize.numberAnimation.createObject(this)
             }
-            
-            layer.enabled: true
-            layer.effect: StyledBlurEffect {
-                source: blurredArt
-                brightness: 0.002 * Config.options.background.widgets.media.glow.brightness
-            }
         }
-        
+
         FadeLoader {
             id: loopButtonLoader
             anchors {
@@ -184,7 +192,7 @@ AbstractBackgroundWidget {
                 symbolColor: root.dynamicColors.colSecondary
                 symbolText: "360"
                 onClicked: {
-                    root.nextPlayer()
+                    root.nextPlayer();
                 }
             }
         }
@@ -204,18 +212,31 @@ AbstractBackgroundWidget {
                 colSymbol: Appearance.colors.colPrimaryContainer
             }
         }
-        
+
+        MaterialShape {
+            id: shadowSourceShape
+            anchors.fill: parent
+            shapeString: root.backgroundShape
+            visible: false
+        }
+
+        StyledDropShadow {
+            id: mediaShadow
+            target: shadowSourceShape
+            visible: Config.options.background.widgets.enableShadows ?? true
+        }
+
         MaterialShape { // Art background
             id: artBackground
             anchors.fill: parent
-            color: Appearance.colors.colPrimaryContainer
-            shapeString: Config.options.background.widgets.media.backgroundShape
-            
+            color: WidgetColorScheme.tintBackground(Appearance.colors.colPrimaryContainer)
+            shapeString: root.backgroundShape
+
             layer.enabled: true
             layer.effect: OpacityMask {
                 maskSource: MaterialShape {
                     width: artBackground.width
-                    shapeString: Config.options.background.widgets.media.backgroundShape
+                    shapeString: root.backgroundShape
                     height: artBackground.height
                 }
             }
@@ -253,12 +274,11 @@ AbstractBackgroundWidget {
                         color: ColorUtils.transparentize(Appearance.colors.colOnPrimary, 0.9)
                     }
                 }
-            
             }
 
             RadialWaveVisualizer {
-                z: 1
                 id: visualizer
+                z: 1
                 anchors.fill: parent
                 points: root.visualizerPoints
                 live: root.currentPlayer?.isPlaying ?? false
@@ -286,13 +306,12 @@ AbstractBackgroundWidget {
                 colBackgroundHover: root.dynamicColors.colSecondaryBackgroundHover
                 colRipple: root.dynamicColors.colSecondaryRipple
                 symbolText: root.currentPlayer?.isPlaying ? "pause" : "play_arrow"
-                symbolColor: useAlbumColors ?  blendedColors.colTertiary : Appearance.colors.colTertiary
+                symbolColor: useAlbumColors ? blendedColors.colTertiary : Appearance.colors.colTertiary
                 onClicked: {
-                    root.currentPlayer.togglePlaying()
+                    root.currentPlayer.togglePlaying();
                 }
             }
         }
-        
 
         Loader {
             active: root.showRestButtons
@@ -325,13 +344,13 @@ AbstractBackgroundWidget {
                         symbolColor: root.dynamicColors.colSecondary
                         symbolText: "skip_previous"
                         onClicked: {
-                            currentPlayer.previous()
+                            currentPlayer.previous();
                         }
                     }
                 }
 
                 ControlButton {
-                    anchors.right: parent.right 
+                    anchors.right: parent.right
 
                     colBackground: root.dynamicColors.colTertiaryBackground
                     colBackgroundHover: root.dynamicColors.colTertiaryBackgroundHover
@@ -339,20 +358,18 @@ AbstractBackgroundWidget {
                     symbolColor: root.dynamicColors.colSecondary
                     symbolText: "skip_next"
                     onClicked: {
-                        currentPlayer.next()
+                        currentPlayer.next();
                     }
                 }
-
             }
         }
-        
     }
 
-    component ControlButton : RippleButton {
+    component ControlButton: RippleButton {
         id: button
         property string symbolText
         property color symbolColor
-        
+
         z: 2
         implicitWidth: controlsSize
         implicitHeight: implicitWidth

@@ -6,6 +6,7 @@ import QtQuick.Controls
 import Qt5Compat.GraphicalEffects
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
 import qs.services
 
 Rectangle {
@@ -112,12 +113,14 @@ Rectangle {
             asynchronous: true
             visible: status === Image.Ready
 
-            layer.enabled: visible
+            // Never gate the layer on status: a scale change reloads the image mid DPR walk,
+            // status drops to Loading, and the synchronously deleted layer siblings crash Qt.
+            layer.enabled: appIcon.iconPath !== ""
             layer.effect: OpacityMask {
-                maskSource: Rectangle {
+                maskSource: AndroidIconMask {
                     width: launcherIcon.width
                     height: launcherIcon.height
-                    radius: width / 2
+                    shapeName: Config.options?.phone?.scrcpy?.appMode?.iconShape ?? "oneui"
                 }
             }
         }
@@ -239,6 +242,23 @@ Rectangle {
                     verticalAlignment: TextInput.AlignVCenter
 
                     onTextChanged: PhoneScrcpyService.setSearchQuery(text)
+
+                    StyledTextContextMenuLoader {
+                        id: searchContextMenu
+                        targetField: searchInput
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.IBeamCursor
+                        acceptedButtons: Qt.RightButton
+                        onPressed: mouse => {
+                            if (mouse.button === Qt.RightButton) {
+                                searchInput.forceActiveFocus();
+                                searchContextMenu.popup(mouse.x, mouse.y);
+                            }
+                        }
+                    }
                 }
 
                 RippleButton {
@@ -406,18 +426,9 @@ Rectangle {
                     boundsBehavior: Flickable.DragOverBounds
                     maximumFlickVelocity: 3500
 
-                    WheelHandler {
-                        enabled: Config?.options.interactions.scrolling.fasterTouchpadScroll ?? false
-                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                        onWheel: event => {
-                            // Mouse wheels emit multiples of ±120 on one axis; touchpads emit
-                            // small continuous deltas, so each gets its own amplification factor.
-                            const raw = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y;
-                            const threshold = Config.options.interactions.scrolling.mouseScrollDeltaThreshold;
-                            const scrollFactor = Math.abs(raw) >= threshold ? Config.options.interactions.scrolling.mouseScrollFactor : Config.options.interactions.scrolling.touchpadScrollFactor;
-                            const maxX = Math.max(0, favFlickable.contentWidth - favFlickable.width);
-                            favFlickable.contentX = Math.max(0, Math.min(favFlickable.contentX - (raw / threshold) * scrollFactor, maxX));
-                        }
+                    TouchpadScrollHandler {
+                        flickable: favFlickable
+                        orientation: Qt.Horizontal
                     }
 
                     Row {
@@ -554,7 +565,7 @@ Rectangle {
                                 colBackground: "transparent"
                                 colBackgroundHover: Appearance.colors.colLayer3Hover
 
-                                contentItem: MaterialSymbol {
+                                contentItem: AnimatedMaterialSymbol {
                                     anchors.centerIn: parent
                                     text: PhoneScrcpyService.isAppFavorite(modelData.package) ? "star" : "star_outline"
                                     iconSize: 18

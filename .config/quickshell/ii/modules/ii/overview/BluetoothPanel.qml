@@ -15,6 +15,9 @@ import qs.modules.common.functions
 
 Item {
     id: root
+    // Every motion in the overview and its panels answers to one switch:
+    // Settings -> Overview -> Animation style -> None.
+    readonly property bool animationsDisabled: Config.options.overview.animationStyle === "none"
     property string searchQuery: ""
 
     readonly property int panelWidth: Config.options.search.clipboard.panelWidth ?? 860
@@ -394,6 +397,10 @@ Item {
         }
     }
 
+    // This is a flat panel — there is no sub-level to back out of. Without
+    // this, Backspace on an empty query falls through to
+    // SearchWidget.exitActivePanel() and kicks the user back to plain Search,
+    // so clearing the query to retype something silently exits the panel.
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Up) {
             navigateUp();
@@ -482,7 +489,7 @@ Item {
                                     to: 360
                                     duration: 1200
                                     loops: Animation.Infinite
-                                    running: root.isScanning
+                                    running: root.isScanning && !root.animationsDisabled
                                 }
                             }
 
@@ -532,6 +539,7 @@ Item {
                                 radius: 10
                                 color: root.btEnabled ? ((root.selectedIndex === -2 || powerBtn.hovered) ? Appearance.colors.colPrimaryActive : Appearance.colors.colPrimary) : ((root.selectedIndex === -2 || powerBtn.hovered) ? Appearance.colors.colSurfaceContainerHighest : Appearance.colors.colSurfaceContainerHigh)
                                 Behavior on color {
+                                    enabled: !root.animationsDisabled
                                     ColorAnimation {
                                         duration: 200
                                     }
@@ -548,12 +556,14 @@ Item {
                                     x: root.btEnabled ? 22 : 2
 
                                     Behavior on x {
+                                        enabled: !root.animationsDisabled
                                         NumberAnimation {
                                             duration: 200
                                             easing.type: Easing.OutQuint
                                         }
                                     }
                                     Behavior on color {
+                                        enabled: !root.animationsDisabled
                                         ColorAnimation {
                                             duration: 200
                                         }
@@ -617,7 +627,7 @@ Item {
                                 to: 360
                                 duration: 2000
                                 loops: Animation.Infinite
-                                running: root.isEnabling
+                                running: root.isEnabling && !root.animationsDisabled
                             }
                         }
 
@@ -673,6 +683,7 @@ Item {
                             opacity: 0.8
 
                             SequentialAnimation on scale {
+                                running: !root.animationsDisabled
                                 loops: Animation.Infinite
                                 NumberAnimation {
                                     from: 1.0
@@ -727,10 +738,6 @@ Item {
                     readonly property real contentY: deviceFlick.contentY
                     readonly property bool atYBeginning: deviceFlick.contentY <= 0
                     readonly property bool atYEnd: deviceFlick.contentY + deviceFlick.height >= devicesContentArea.height
-                    property real scrollTargetY: 0
-                    property real touchpadScrollFactor: Config?.options.interactions.scrolling.touchpadScrollFactor ?? 100
-                    property real mouseScrollFactor: Config?.options.interactions.scrolling.mouseScrollFactor ?? 50
-                    property real mouseScrollDeltaThreshold: Config?.options.interactions.scrolling.mouseScrollDeltaThreshold ?? 120
 
                     function positionViewAtIndex(idx, mode) {
                         if (idx < 0 || idx >= count)
@@ -764,38 +771,19 @@ Item {
                         boundsBehavior: Flickable.DragOverBounds
                         pixelAligned: true
 
-                        MouseArea {
-                            z: 99
-                            visible: Config?.options.interactions.scrolling.fasterTouchpadScroll
-                            anchors.fill: parent
-                            acceptedButtons: Qt.NoButton
-                            onWheel: function (wheelEvent) {
-                                const delta = wheelEvent.angleDelta.y / deviceListView.mouseScrollDeltaThreshold;
-                                var scrollFactor = Math.abs(wheelEvent.angleDelta.y) >= deviceListView.mouseScrollDeltaThreshold ? deviceListView.mouseScrollFactor : deviceListView.touchpadScrollFactor;
-
-                                const maxY = Math.max(0, deviceFlick.contentHeight - deviceFlick.height);
-                                const base = scrollAnim.running ? deviceListView.scrollTargetY : deviceFlick.contentY;
-                                var targetY = Math.max(0, Math.min(base - delta * scrollFactor, maxY));
-
-                                deviceListView.scrollTargetY = targetY;
-                                deviceFlick.contentY = targetY;
-                                wheelEvent.accepted = true;
-                            }
+                        TouchpadScrollHandler {
+                            flickable: deviceFlick
                         }
 
+                        // Smooths the keyboard selection's scroll into view
                         Behavior on contentY {
+                            enabled: !root.animationsDisabled
                             NumberAnimation {
                                 id: scrollAnim
                                 alwaysRunToEnd: true
                                 duration: Appearance.animation.scroll.duration
                                 easing.type: Appearance.animation.scroll.type
                                 easing.bezierCurve: Appearance.animation.scroll.bezierCurve
-                            }
-                        }
-
-                        onContentYChanged: {
-                            if (!scrollAnim.running) {
-                                deviceListView.scrollTargetY = contentY;
                             }
                         }
 
@@ -810,12 +798,14 @@ Item {
                                 property color bottomFadeColor: !deviceListView.atYEnd ? "transparent" : "white"
 
                                 Behavior on topFadeColor {
+                                    enabled: !root.animationsDisabled
                                     ColorAnimation {
                                         duration: 200
                                         easing.type: Easing.OutQuad
                                     }
                                 }
                                 Behavior on bottomFadeColor {
+                                    enabled: !root.animationsDisabled
                                     ColorAnimation {
                                         duration: 200
                                         easing.type: Easing.OutQuad
@@ -899,7 +889,7 @@ Item {
                                     opacity: hasData ? 1.0 : 0.0
 
                                     Behavior on y {
-                                        enabled: slotDelegate.positionAnimationEnabled
+                                        enabled: slotDelegate.positionAnimationEnabled && !root.animationsDisabled
                                         NumberAnimation {
                                             duration: 220
                                             easing.type: Easing.BezierSpline
@@ -908,6 +898,7 @@ Item {
                                     }
 
                                     Behavior on height {
+                                        enabled: !root.animationsDisabled
                                         NumberAnimation {
                                             duration: 180
                                             easing.type: Easing.BezierSpline
@@ -916,6 +907,7 @@ Item {
                                     }
 
                                     Behavior on opacity {
+                                        enabled: !root.animationsDisabled
                                         NumberAnimation {
                                             duration: 180
                                             easing.type: Easing.BezierSpline
@@ -948,7 +940,7 @@ Item {
                                             running: false
 
                                             PauseAnimation {
-                                                duration: Math.max(0, Math.min(6, slotDelegate.currentPosition) * 30)
+                                                duration: root.animationsDisabled ? 0 : Math.max(0, Math.min(6, slotDelegate.currentPosition) * 30)
                                             }
 
                                             ParallelAnimation {
@@ -956,21 +948,21 @@ Item {
                                                     target: delegateContainer
                                                     property: "opacity"
                                                     to: 1.0
-                                                    duration: 200
+                                                    duration: root.animationsDisabled ? 0 : 200
                                                     easing.type: Easing.OutQuad
                                                 }
                                                 NumberAnimation {
                                                     target: delegateContainer
                                                     property: "scale"
                                                     to: 1.0
-                                                    duration: 250
+                                                    duration: root.animationsDisabled ? 0 : 250
                                                     easing.type: Easing.OutBack
                                                 }
                                                 NumberAnimation {
                                                     target: devSlide
                                                     property: "y"
                                                     to: 0
-                                                    duration: 200
+                                                    duration: root.animationsDisabled ? 0 : 200
                                                     easing.type: Easing.OutQuad
                                                 }
                                             }
@@ -1070,30 +1062,35 @@ Item {
                                                 bottomRightRadius: bottomLeftRadius
 
                                                 Behavior on topLeftRadius {
+                                                    enabled: !root.animationsDisabled
                                                     NumberAnimation {
                                                         duration: 300
                                                         easing.type: Easing.OutQuad
                                                     }
                                                 }
                                                 Behavior on topRightRadius {
+                                                    enabled: !root.animationsDisabled
                                                     NumberAnimation {
                                                         duration: 300
                                                         easing.type: Easing.OutQuad
                                                     }
                                                 }
                                                 Behavior on bottomLeftRadius {
+                                                    enabled: !root.animationsDisabled
                                                     NumberAnimation {
                                                         duration: 300
                                                         easing.type: Easing.OutQuad
                                                     }
                                                 }
                                                 Behavior on bottomRightRadius {
+                                                    enabled: !root.animationsDisabled
                                                     NumberAnimation {
                                                         duration: 300
                                                         easing.type: Easing.OutQuad
                                                     }
                                                 }
                                                 Behavior on color {
+                                                    enabled: !root.animationsDisabled
                                                     animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
                                                 }
                                             }
@@ -1139,7 +1136,7 @@ Item {
                                                             to: 360
                                                             duration: 2000
                                                             loops: Animation.Infinite
-                                                            running: iconContainer.isProcessing
+                                                            running: iconContainer.isProcessing && !root.animationsDisabled
                                                         }
                                                     }
                                                 }
@@ -1275,7 +1272,7 @@ Item {
                         NumberAnimation on opacity {
                             from: 0
                             to: 1
-                            duration: 320
+                            duration: root.animationsDisabled ? 0 : 320
                             easing.type: Easing.BezierSpline
                             easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
                         }
@@ -1285,7 +1282,7 @@ Item {
                             running: true
                             from: -8
                             to: 0
-                            duration: 320
+                            duration: root.animationsDisabled ? 0 : 320
                             easing.type: Easing.BezierSpline
                             easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
                         }
@@ -1304,6 +1301,7 @@ Item {
                                 color: root.selectedDevice?.connected ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSurfaceContainerHigh
 
                                 Behavior on color {
+                                    enabled: !root.animationsDisabled
                                     animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(backdropShape)
                                 }
 
@@ -1552,7 +1550,7 @@ Item {
                                             to: 360
                                             duration: 2000
                                             loops: Animation.Infinite
-                                            running: connectActionBtn.isProcessing
+                                            running: connectActionBtn.isProcessing && !root.animationsDisabled
                                         }
                                     }
 

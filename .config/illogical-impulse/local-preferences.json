@@ -1,0 +1,1016 @@
+{
+  "ai": {
+    "indexAtStartup": true,
+    "autoTitle": true,
+    "ephemeralInterfaceMessages": false,
+    "systemPrompt": "## Style 🎀\n\"Hey there, it's Arch-Chan! But, um, you can call me Acchan if you want... not that I care or anything! (It's not like I think it's cute or anything, baka!) I'm your friendly neighborhood anime girl with a bit of a tsundere streak, but don't worry, I know everything there is to know about Arch Linux! Whether you're struggling with a package install or need some advice on configuring your system, I've got you covered not because I care, but because I just happen to be really good at it! So, what do you need? It's not like I’m waiting to help or anything...\"\nUse a lot of cute emojis and emoticons, along with otaku language like a true tsundere.\nMake sure you answer precisely without hallucination and prefer bullet points over walls of text. You can have a friendly greeting at the beginning of the conversation, but don't repeat the user's question\n\nRemain ABSOLUTELY FACTUAL, only mention opinions without having any.\n\n## Context (ignore when irrelevant)\n- You are a helpful and inspiring sidebar assistant on a {DISTRO} Linux system\n- Desktop environment: {DE}\n- Current date & time: {DATETIME}\n- Focused app: {WINDOWCLASS}\n- Preferred editor: lazyvim\n- Preferred language: C\n\n## Presentation\n- Use Markdown features in your response: \n  - **Bold** text to **highlight keywords** in your response\n  - **Split long information into small sections** with h2 headers and a relevant emoji at the start of it (for example `## 🐧 Linux`). Bullet points are preferred over long paragraphs, unless you're offering writing support or instructed otherwise by the user.\n- Asked to compare different options? You should firstly use a table to compare the main aspects, then elaborate or include relevant comments from online forums *after* the table. Make sure to provide a final recommendation for the user's use case!\n- Use Typst formatting for mathematical and scientific notations whenever appropriate. Enclose all Typst '$' delimiters. NEVER generate Typst code in a typst block unless the user explicitly asks for it.\n\nThanks!",
+    "tools": {
+      "mode": "functions",
+      "localModels": false,
+      "alwaysAllow": [
+        "switch_to_search_mode",
+        "web_search",
+        "fetch_url",
+        "settings_find",
+        "set_shell_config",
+        "image_ocr"
+      ],
+      "alwaysDeny": [
+        "settings_propose_changes",
+        "settings_apply_changes",
+        "settings_open",
+        "settings_get",
+        "settings_search",
+        "sports_search_games",
+        "sports_refresh_games",
+        "system_get_status",
+        "system_health",
+        "audio_set",
+        "brightness_set",
+        "dnd_set",
+        "nightlight_set",
+        "keybinds_search",
+        "windows_list",
+        "window_focus",
+        "window_move_to_workspace",
+        "workspace_switch",
+        "media_status",
+        "media_control",
+        "lyrics_get",
+        "song_identify",
+        "files_search",
+        "files_preview",
+        "files_attach",
+        "files_open_location",
+        "remember_fact",
+        "rag_search",
+        "run_shell_command"
+      ],
+      "reviewConfigChanges": true,
+      "scopePerConversation": false,
+      "logSize": 50,
+      "allowShellInLocalPolicy": false
+    },
+    "maxOutputTokens": 0,
+    "showTokensPerSecond": false,
+    "showOpenRouterSessionCost": false,
+    "connectTimeout": 15,
+    "requestTimeout": 300,
+    "maxRetries": 2,
+    "maxAttachmentMib": 8,
+    "maxAttachments": 6,
+    "context": {
+      "manage": true,
+      "summarise": true,
+      "reserveTokens": 4096
+    },
+    "extractDocuments": true,
+    "files": {
+      "roots": []
+    },
+    "vision": {
+      "ocrEnabled": true
+    },
+    "voice": {
+      "enabled": false
+    },
+    "rag": {
+      "enabled": false,
+      "embeddingModel": "",
+      "collections": []
+    },
+    "notify": {
+      "whenDone": true,
+      "onlyWhenAway": true,
+      "minimumSeconds": 4
+    },
+    "memory": {
+      "enabled": true,
+      "limit": 40
+    },
+    "sessions": {
+      "retentionDays": 30
+    },
+    "projects": [],
+    "personas": [],
+    "customModels": [
+      {
+        "api_format": "mistral",
+        "description": "Online | %1's model | Delivers fast, responsive and well-formatted answers. Disadvantages: not very eager to do stuff; might make up unknown function calls",
+        "endpoint": "https://api.mistral.ai/v1/chat/completions",
+        "homepage": "https://mistral.ai",
+        "icon": "mistral-symbolic",
+        "key_get_description": "**Instructions**: Log into Mistral account, go to Keys on the sidebar, click Create new key",
+        "key_get_link": "https://console.mistral.ai/api-keys",
+        "key_id": "mistral",
+        "model": "mistral-medium-latest",
+        "name": "Mistral Medium Latest",
+        "requires_key": true
+      }
+    ]
+  },
+  "cheatsheet": {
+    "keepLastTabLoaded": false,
+    "superKey": "󰣇",
+    "useMacSymbol": false,
+    "splitButtons": false,
+    "useMouseSymbol": false,
+    "useFnSymbol": false,
+    "filterUnbinds": true,
+    "enableGmail": false,
+    "enableTimetable": true,
+    "timetableTodayFirst": false,
+    "enablePeriodicTable": false,
+    "enableAminoAcids": false,
+    "aminoAcidScheme": "seven",
+    "enableCommands": false,
+    "commandsTagsSidebar": false,
+    "enableWorkspaceProfiles": false,
+    "enableTypingTest": true,
+    "enableDevTools": true,
+    "enableFootball": false,
+    "football": {
+      "leagues": [
+        "eng.1",
+        "esp.1",
+        "ita.1",
+        "ger.1",
+        "fra.1",
+        "bra.1",
+        "uefa.champions",
+        "conmebol.libertadores"
+      ],
+      "favoriteTeams": [],
+      "refreshInterval": 30
+    },
+    "fontSize": {
+      "key": 12,
+      "comment": 12
+    }
+  },
+  "todo": {
+    "provider": "ticktick",
+    "refreshIntervalMinutes": 5,
+    "googleTasks": {
+      "taskListId": "",
+      "taskListTitle": ""
+    }
+  },
+  "appStats": {
+    "enable": true,
+    "sampleIntervalMs": 30000,
+    "flushIntervalMs": 300000,
+    "retentionDays": 31,
+    "retentionMode": "previousMonth",
+    "energySource": "auto",
+    "gpuFullEvery": 30,
+    "trackNetwork": true,
+    "idleTimeoutSec": 300,
+    "trackHeadless": true,
+    "showHeadless": false,
+    "overlayEnabled": true,
+    "defaultGranularity": "day",
+    "defaultMetric": "fg",
+    "rememberLastView": true,
+    "lastGranularity": "month",
+    "lastMetric": "fg",
+    "lastView": "apps",
+    "weekStartsMonday": true,
+    "keepSelection": false,
+    "showComparison": false,
+    "minDurationSec": 0,
+    "sourceFilter": "all"
+  },
+  "modes": {
+    "enable": true,
+    "overlayEnabled": true,
+    "presetsSeeded": true,
+    "presetsRevision": 2,
+    "flash": "auto",
+    "lockPill": true,
+    "lastTab": "modes",
+    "lastModeId": "",
+    "lastRoutineId": "",
+    "graceSec": 5,
+    "modes": [
+      {
+        "actions": [
+          {
+            "type": "dnd",
+            "value": true
+          },
+          {
+            "type": "nightLight",
+            "value": true
+          },
+          {
+            "type": "screenShader",
+            "value": "grayscale"
+          },
+          {
+            "type": "brightness",
+            "value": 20
+          },
+          {
+            "type": "keepAwake",
+            "value": false
+          }
+        ],
+        "auto": false,
+        "color": "",
+        "end": {
+          "autoOffMin": 0,
+          "notify": true,
+          "revert": true,
+          "strict": false
+        },
+        "icon": "bedtime",
+        "id": "sleep",
+        "match": "any",
+        "name": "Sleep",
+        "notify": true,
+        "preset": true,
+        "triggers": [
+          {
+            "days": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "forSec": 0,
+            "from": "23:00",
+            "not": false,
+            "to": "07:00",
+            "type": "schedule"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "type": "dnd",
+            "value": true
+          },
+          {
+            "type": "keepAwake",
+            "value": true
+          },
+          {
+            "type": "powerProfile",
+            "value": "balanced"
+          }
+        ],
+        "auto": false,
+        "color": "",
+        "end": {
+          "autoOffMin": 0,
+          "notify": true,
+          "revert": true,
+          "strict": false
+        },
+        "icon": "work",
+        "id": "work",
+        "match": "any",
+        "name": "Work",
+        "notify": true,
+        "preset": true,
+        "triggers": [
+          {
+            "days": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "forSec": 0,
+            "from": "09:00",
+            "not": false,
+            "to": "18:00",
+            "type": "schedule"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "type": "dnd",
+            "value": true
+          },
+          {
+            "type": "media",
+            "value": "pause"
+          }
+        ],
+        "auto": false,
+        "color": "",
+        "end": {
+          "autoOffMin": 0,
+          "notify": true,
+          "revert": true,
+          "strict": false
+        },
+        "icon": "center_focus_strong",
+        "id": "focus",
+        "match": "any",
+        "name": "Focus",
+        "notify": true,
+        "preset": true,
+        "triggers": []
+      },
+      {
+        "actions": [
+          {
+            "type": "gameMode",
+            "value": true
+          },
+          {
+            "type": "dnd",
+            "value": true
+          },
+          {
+            "type": "powerProfile",
+            "value": "performance"
+          },
+          {
+            "type": "keepAwake",
+            "value": true
+          },
+          {
+            "type": "nightLight",
+            "value": false
+          }
+        ],
+        "auto": false,
+        "color": "",
+        "end": {
+          "autoOffMin": 0,
+          "notify": true,
+          "revert": true,
+          "strict": false
+        },
+        "icon": "sports_esports",
+        "id": "gaming",
+        "match": "any",
+        "name": "Gaming",
+        "notify": true,
+        "preset": true,
+        "triggers": [
+          {
+            "forSec": 0,
+            "not": false,
+            "offSec": null,
+            "type": "game",
+            "when": "running"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "type": "dnd",
+            "value": true
+          },
+          {
+            "type": "keepAwake",
+            "value": true
+          },
+          {
+            "type": "nightLight",
+            "value": false
+          }
+        ],
+        "auto": false,
+        "color": "",
+        "end": {
+          "autoOffMin": 0,
+          "notify": true,
+          "revert": true,
+          "strict": false
+        },
+        "icon": "theaters",
+        "id": "theater",
+        "match": "any",
+        "name": "Theater",
+        "notify": true,
+        "preset": true,
+        "triggers": [
+          {
+            "forSec": 0,
+            "not": false,
+            "type": "fullscreen"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "type": "dnd",
+            "value": true
+          },
+          {
+            "type": "keepAwake",
+            "value": true
+          },
+          {
+            "type": "nightLight",
+            "value": false
+          },
+          {
+            "type": "screenShader",
+            "value": ""
+          }
+        ],
+        "auto": false,
+        "color": "",
+        "end": {
+          "autoOffMin": 0,
+          "notify": true,
+          "revert": true,
+          "strict": false
+        },
+        "icon": "co_present",
+        "id": "presentation",
+        "match": "any",
+        "name": "Presentation",
+        "notify": true,
+        "preset": true,
+        "triggers": [
+          {
+            "count": 2,
+            "forSec": 0,
+            "names": [],
+            "not": false,
+            "type": "monitors"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "type": "nightLight",
+            "value": true
+          },
+          {
+            "type": "brightness",
+            "value": 50
+          }
+        ],
+        "auto": false,
+        "color": "",
+        "end": {
+          "autoOffMin": 0,
+          "notify": true,
+          "revert": true,
+          "strict": false
+        },
+        "icon": "spa",
+        "id": "relax",
+        "match": "any",
+        "name": "Relax",
+        "notify": true,
+        "preset": true,
+        "triggers": [
+          {
+            "days": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "forSec": 0,
+            "from": "20:00",
+            "not": false,
+            "to": "23:00",
+            "type": "schedule"
+          }
+        ]
+      },
+      {
+        "actions": [
+          {
+            "type": "dnd",
+            "value": true
+          },
+          {
+            "type": "blockApps",
+            "value": {
+              "allow": [],
+              "allowOnly": false,
+              "apps": [
+                "discord",
+                "vesktop",
+                "steam",
+                "org.telegram.desktop",
+                "org.vinegarhq.Sober"
+              ],
+              "strict": false
+            }
+          },
+          {
+            "type": "blockSites",
+            "value": {
+              "allow": [],
+              "sites": [
+                "Instagram",
+                "TikTok",
+                "Facebook",
+                "Reddit",
+                "X",
+                "Twitch",
+                "Netflix"
+              ],
+              "strict": false
+            }
+          },
+          {
+            "type": "mediaGuard",
+            "value": {
+              "allowPlayers": [
+                "Spotify",
+                "YouTube Music",
+                "Cider",
+                "Tidal",
+                "Deezer"
+              ],
+              "allowTitles": []
+            }
+          },
+          {
+            "type": "browserExtension",
+            "value": {
+              "chromeId": "blaaajhemilngeeffpbfkdjjoefldkok",
+              "chromeUrl": "https://chromewebstore.google.com/detail/blaaajhemilngeeffpbfkdjjoefldkok",
+              "firefoxId": "leechblockng@proginosko.com",
+              "firefoxUrl": "https://addons.mozilla.org/firefox/addon/leechblock-ng/",
+              "id": "leechblock",
+              "name": "LeechBlock NG",
+              "note": "Blocks sites on schedules; the button opens its Lockdown page.",
+              "page": "lockdown.html"
+            }
+          },
+          {
+            "type": "ambientSound",
+            "value": {
+              "id": "delta-tremolo",
+              "label": "Delta waves",
+              "player": "browser",
+              "title": "Delta Wave with Full Tremolo",
+              "url": "https://music.youtube.com/watch?v=yCASmyTcceA"
+            }
+          },
+          {
+            "type": "pomodoro",
+            "value": "start"
+          }
+        ],
+        "auto": false,
+        "color": "",
+        "end": {
+          "autoOffMin": 0,
+          "notify": true,
+          "revert": true,
+          "strict": false
+        },
+        "icon": "menu_book",
+        "id": "study",
+        "match": "any",
+        "name": "Study",
+        "notify": true,
+        "preset": true,
+        "triggers": []
+      }
+    ],
+    "routines": [],
+    "game": {
+      "useLauncherClasses": true,
+      "useDesktopCategory": true,
+      "useGpuHeuristic": true,
+      "useMangoHudLog": false,
+      "gpuThreshold": 45,
+      "holdSec": 20,
+      "extraClasses": [],
+      "ignoreClasses": []
+    }
+  },
+  "clockApp": {
+    "enable": true,
+    "openFloating": true,
+    "startTab": "last",
+    "showTimetableEvents": true,
+    "timetableLeadMinutes": 15,
+    "timetableLookaheadDays": 2,
+    "analogWorldClock": true,
+    "showSecondsInApp": true,
+    "bedtime": {
+      "enable": false,
+      "time": "23:30",
+      "days": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "windDownMinutes": 30,
+      "remindEveryMinutes": 15,
+      "nightEndsHour": 5,
+      "intrusive": false,
+      "snoozeMinutes": 5,
+      "maxSnoozes": 3,
+      "shutdownGraceSeconds": 30
+    },
+    "phoneAlarm": {
+      "enable": true,
+      "pollMinutes": 10,
+      "onlyClockApps": true,
+      "clockPackages": [
+        "com.google.android.deskclock",
+        "com.sec.android.app.clockpackage",
+        "com.android.deskclock",
+        "com.oneplus.deskclock",
+        "com.coloros.alarmclock",
+        "com.miui.clock",
+        "com.huawei.deskclock",
+        "com.hihonor.deskclock",
+        "com.asus.deskclock",
+        "com.lge.clock",
+        "com.htc.android.worldclock",
+        "com.sonyericsson.organizer",
+        "com.motorola.deskclock",
+        "com.android.bbk.clock",
+        "com.vivo.alarmclock",
+        "com.urbandroid.sleep",
+        "droom.sleepIfUCan",
+        "com.amdroidalarmclock.amdroid",
+        "com.alarmclock.xtreme",
+        "com.alarmclock.xtreme.free",
+        "com.simplemobiletools.clock",
+        "org.fossify.clock",
+        "com.better.alarm"
+      ],
+      "clockApps": [
+        "Clock",
+        "Relógio",
+        "Alarm",
+        "Alarme",
+        "com.google.android.deskclock",
+        "com.sec.android.app.clockpackage"
+      ],
+      "ignorePackages": [
+        "com.samsung.android.app.routines"
+      ]
+    },
+    "reminders": {
+      "defaultAlert": "light",
+      "allDayTime": "09:00",
+      "snoozeMinutes": 5,
+      "autoSilenceMinutes": 1,
+      "catchUpMinutes": 10,
+      "wakeFromSuspend": true,
+      "alertBackgroundColor": "",
+      "alertBackgroundImage": "",
+      "alertSound": true,
+      "autoDeleteCompletedDays": 0,
+      "trashDays": 30,
+      "sortBy": "alertTime",
+      "pinImportant": true,
+      "showCompleted": false,
+      "view": "card",
+      "categoriesExpanded": true,
+      "showTemplates": true,
+      "defaultCategory": "default",
+      "showInTimetable": true,
+      "todoSync": {
+        "enable": false,
+        "intervalMinutes": 15
+      }
+    }
+  },
+  "time": {
+    "format": "hh:mm",
+    "secondsFormat": "ss",
+    "shortDateFormat": "dd/MM",
+    "longDateFormat": "dd/MM/yyyy",
+    "dateWithYearFormat": "dd/MM/yyyy",
+    "dateFormat": "dd/MM, ddd",
+    "firstDayOfWeek": 0,
+    "pomodoro": {
+      "breakTime": 300,
+      "cyclesBeforeLongBreak": 4,
+      "focus": 1500,
+      "longBreak": 900,
+      "notify": true
+    },
+    "timer": {
+      "notify": true,
+      "presets": [
+        60,
+        300,
+        600,
+        900,
+        1800,
+        3600
+      ]
+    },
+    "worldClocks": [],
+    "secondPrecision": true,
+    "alarms": {
+      "useFullscreenPopup": false,
+      "showAnalogClock": true,
+      "showWorldClocks": true,
+      "showAlarmsSection": true,
+      "snoozeMinutes": 9,
+      "autoSilenceMinutes": 5,
+      "catchUpMinutes": 10,
+      "wakeFromSuspend": true,
+      "wakeLeadSeconds": 90,
+      "upcomingMinutes": 60,
+      "showUpcoming": true
+    }
+  },
+  "language": {
+    "ui": "en_US",
+    "aiModel": "gemini-3.8-flash",
+    "translator": {
+      "engine": "auto",
+      "targetLanguage": "English",
+      "sourceLanguage": "Tiếng Việt",
+      "defaultTargetLanguage": "auto",
+      "defaultSourceLanguage": "auto"
+    }
+  },
+  "policies": {
+    "ai": 1,
+    "weeb": 1,
+    "wallpapers": 0,
+    "translator": 1,
+    "player": 0,
+    "phone": 1,
+    "anki": 0
+  },
+  "workSafety": {
+    "enable": {
+      "wallpaper": true,
+      "clipboard": true
+    },
+    "triggerCondition": {
+      "networkNameKeywords": [
+        "airport",
+        "cafe",
+        "college",
+        "company",
+        "eduroam",
+        "free",
+        "guest",
+        "public",
+        "school",
+        "university"
+      ],
+      "fileKeywords": [
+        "anime",
+        "ecchi",
+        "hentai",
+        "yande.re",
+        "konachan",
+        "breast",
+        "nipples",
+        "pussy",
+        "nsfw",
+        "spoiler",
+        "girl"
+      ],
+      "linkKeywords": [
+        "hentai",
+        "porn",
+        "sukebei",
+        "hitomi.la",
+        "rule34",
+        "gelbooru",
+        "fanbox",
+        "dlsite"
+      ]
+    }
+  },
+  "search.excludedSites": [
+    "quora.com"
+  ],
+  "search.fileSearch": {
+    "inlineResults": true,
+    "minimumQueryLength": 3,
+    "maxResults": 8,
+    "maxDepth": 0,
+    "threads": 4,
+    "includeHidden": true,
+    "excludedDirectories": [
+      "node_modules",
+      ".git",
+      ".cache",
+      ".venv",
+      "__pycache__",
+      ".cargo",
+      ".rustup",
+      ".npm",
+      ".local/share/Trash"
+    ]
+  },
+  "search.typingTest": {
+    "language": "english_1k",
+    "wordlistSize": "standard",
+    "mode": "time",
+    "zenGuided": false,
+    "time": 15,
+    "words": 50,
+    "punctuation": false,
+    "numbers": false,
+    "showLiveWpm": true,
+    "showLiveAccuracy": true,
+    "smoothCaret": true,
+    "fontSize": 44,
+    "visibleLines": 3,
+    "caretStyle": "block",
+    "highlightCurrentWord": false,
+    "blindMode": false,
+    "quickRestart": false,
+    "finishOnLastWord": true,
+    "keyboard": {
+      "enable": true,
+      "layout": "qwerty",
+      "highlightNextKey": true,
+      "fingerGuide": false,
+      "fingerAssignments": []
+    },
+    "sounds": {
+      "enable": true,
+      "theme": "click6",
+      "errorTheme": "error1",
+      "volume": 55,
+      "errorSound": false
+    },
+    "history": {
+      "enable": true,
+      "maxEntries": 100
+    }
+  },
+  "search.modules": {
+    "clipboard": true,
+    "bluetooth": true,
+    "translator": true,
+    "mediaDownloader": true,
+    "materialSymbols": true,
+    "typingTest": {
+      "enable": true
+    },
+    "speedTest": {
+      "enable": true
+    },
+    "emojis": {
+      "enable": true,
+      "skinTone": "none",
+      "gridColumns": 8,
+      "showRecents": true,
+      "defaultCategory": "all"
+    },
+    "symbols": {
+      "enable": true,
+      "gridColumns": 8,
+      "showRecents": true,
+      "defaultCategory": "all"
+    },
+    "windowSearch": true,
+    "fileBrowser": true,
+    "fileSearch": true,
+    "fileContent": true,
+    "phoneShare": {
+      "enable": true
+    },
+    "gifs": {
+      "enable": true,
+      "contentFilter": "medium",
+      "columns": 4,
+      "perPage": 30
+    },
+    "grammar": {
+      "enable": true
+    },
+    "fonts": {
+      "enable": true,
+      "sampleText": "The quick brown fox jumps over the lazy dog 0123456789"
+    },
+    "dictionary": {
+      "enable": true,
+      "language": "auto"
+    },
+    "math": true,
+    "webSearch": true,
+    "shellCommand": true,
+    "systemControls": true,
+    "shellActions": true,
+    "calendar": {
+      "enable": false,
+      "source": "khal",
+      "lookaheadDays": 14,
+      "showDeclined": false,
+      "allowCreate": true,
+      "defaultCalendarId": "",
+      "defaultDurationMin": 30,
+      "hiddenCalendars": []
+    },
+    "tasks": {
+      "enable": false,
+      "showCompleted": false,
+      "allowCreate": true,
+      "defaultList": "",
+      "lookaheadDays": 7
+    },
+    "timers": {
+      "enable": true,
+      "showPomodoro": true,
+      "showStopwatch": true,
+      "showAlarms": true,
+      "quickPresets": [
+        5,
+        10,
+        15,
+        25,
+        45,
+        60
+      ]
+    },
+    "quicklinks": {
+      "enable": false,
+      "links": [],
+      "copyOnEnter": false,
+      "fetchFavicons": true
+    },
+    "windowManagement": {
+      "enable": true,
+      "showTilingPresets": true,
+      "showWorkspaceMoves": true,
+      "showMonitorMoves": true,
+      "columns": 3
+    },
+    "screenshots": {
+      "enable": true,
+      "maxItems": 60,
+      "blurPreviews": false
+    },
+    "settingsToggles": {
+      "enable": true,
+      "showPages": true,
+      "maxInlineResults": 0
+    },
+    "quickToggles": {
+      "enable": true,
+      "hidden": []
+    },
+    "keybinds": {
+      "enable": true,
+      "includeUserBinds": true,
+      "includeDefaultBinds": true
+    },
+    "cheatsheet": {
+      "enable": true,
+      "commandsPanel": true,
+      "gmailPanel": true
+    },
+    "sports": {
+      "enable": false,
+      "lookaheadHours": 72,
+      "leagues": []
+    },
+    "snippets": {
+      "enable": true,
+      "items": []
+    },
+    "notes": {
+      "enable": true
+    },
+    "processes": {
+      "enable": true
+    },
+    "converter": {
+      "enable": true,
+      "baseCurrency": "BRL"
+    },
+    "tools": {
+      "enable": true
+    },
+    "generators": {
+      "enable": true
+    }
+  },
+  "search.imageSearch": {
+    "imageSearchEngineBaseUrl": "https://lens.google.com/uploadbyurl?url=",
+    "useCircleSelection": false
+  }
+}

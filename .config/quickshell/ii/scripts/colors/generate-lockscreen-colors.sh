@@ -12,6 +12,7 @@ CONFIG_DIR="$XDG_CONFIG_HOME/quickshell/$QUICKSHELL_CONFIG_NAME"
 STATE_DIR="$XDG_STATE_HOME/quickshell"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHELL_CONFIG_FILE="$XDG_CONFIG_HOME/illogical-impulse/config.json"
+source "$SCRIPT_DIR/matugen.sh"
 
 CURRENT_COLORS="$STATE_DIR/user/generated/colors.json"
 LOCKSCREEN_COLORS="$STATE_DIR/user/generated/lockscreen_colors.json"
@@ -46,6 +47,7 @@ valid=0
 for t in "${allowed_types[@]}"; do [[ "$type_flag" == "$t" ]] && { valid=1; break; }; done
 [[ $valid -eq 0 ]] && type_flag="scheme-tonal-spot"
 [[ "$type_flag" == "auto" || "$type_flag" == "scheme-auto" ]] && type_flag="scheme-tonal-spot"
+raw_type_flag="$type_flag"
 [[ "$type_flag" == "scheme-intense" ]] && type_flag="scheme-fidelity"
 
 echo "[generate-lockscreen-colors] Generating for: $imgpath (mode=$mode_flag type=$type_flag)"
@@ -113,4 +115,11 @@ if [[ $py_status -ne 0 || ! -s "$LOCKSCREEN_COLORS.tmp" ]]; then
 fi
 
 mv "$LOCKSCREEN_COLORS.tmp" "$LOCKSCREEN_COLORS"
+if [[ "$raw_type_flag" == "scheme-intense" ]]; then
+    _venv="${ILLOGICAL_IMPULSE_VIRTUAL_ENV:-${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/.venv}"
+    _venv="${_venv/#\~/$HOME}"
+    _py="python3"
+    [[ -x "$_venv/bin/python3" ]] && _py="$_venv/bin/python3"
+    "$_py" "$SCRIPT_DIR/boost_surface_chroma.py" "$LOCKSCREEN_COLORS" --mode "$mode_flag"
+fi
 echo "[generate-lockscreen-colors] Done → $LOCKSCREEN_COLORS"

@@ -6,6 +6,7 @@ import QtQuick.Controls
 import Qt5Compat.GraphicalEffects
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
 import qs.services
 
 Rectangle {
@@ -154,6 +155,23 @@ Rectangle {
                     verticalAlignment: TextInput.AlignVCenter
 
                     onTextChanged: PhoneContactsService.setSearchQuery(text)
+
+                    StyledTextContextMenuLoader {
+                        id: searchContextMenu
+                        targetField: searchInput
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.IBeamCursor
+                        acceptedButtons: Qt.RightButton
+                        onPressed: mouse => {
+                            if (mouse.button === Qt.RightButton) {
+                                searchInput.forceActiveFocus();
+                                searchContextMenu.popup(mouse.x, mouse.y);
+                            }
+                        }
+                    }
                 }
 
                 RippleButton {
@@ -210,18 +228,9 @@ Rectangle {
                     boundsBehavior: Flickable.DragOverBounds
                     maximumFlickVelocity: 3500
 
-                    WheelHandler {
-                        enabled: Config?.options.interactions.scrolling.fasterTouchpadScroll ?? false
-                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                        onWheel: event => {
-                            // Mouse wheels emit multiples of ±120 on one axis; touchpads emit
-                            // small continuous deltas, so each gets its own amplification factor.
-                            const raw = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y;
-                            const threshold = Config.options.interactions.scrolling.mouseScrollDeltaThreshold;
-                            const scrollFactor = Math.abs(raw) >= threshold ? Config.options.interactions.scrolling.mouseScrollFactor : Config.options.interactions.scrolling.touchpadScrollFactor;
-                            const maxX = Math.max(0, favFlickable.contentWidth - favFlickable.width);
-                            favFlickable.contentX = Math.max(0, Math.min(favFlickable.contentX - (raw / threshold) * scrollFactor, maxX));
-                        }
+                    TouchpadScrollHandler {
+                        flickable: favFlickable
+                        orientation: Qt.Horizontal
                     }
 
                     Row {
@@ -415,7 +424,7 @@ Rectangle {
                                         anchors.centerIn: parent
                                         visible: !modelData.avatarPath
                                         text: (modelData.displayName || "?").substring(0, 1).toUpperCase()
-                                        font.pixelSize: Appearance.font.pixelSize.medium
+                                        font.pixelSize: Appearance.font.pixelSize.normal
                                         font.weight: Font.Bold
                                         color: Appearance.colors.colOnPrimaryContainer
                                     }
@@ -458,7 +467,7 @@ Rectangle {
                                     colBackground: "transparent"
                                     colBackgroundHover: Appearance.colors.colLayer3Hover
 
-                                    contentItem: MaterialSymbol {
+                                    contentItem: AnimatedMaterialSymbol {
                                         anchors.centerIn: parent
                                         text: PhoneContactsService.isFavorite(modelData.id) ? "star" : "star_outline"
                                         iconSize: 18
@@ -699,7 +708,7 @@ Rectangle {
                     Layout.alignment: Qt.AlignHCenter
                     text: PhoneContactsService.ready
                           ? (searchInput.text.length > 0 ? Translation.tr("No contacts matching search") : Translation.tr("No contacts found"))
-                          : Translation.tr("Enable Contact Sync in KDE Connect on your phone")
+                          : (KdeConnectService.activeIsIi ? Translation.tr("Allow Contacts in ii tools → Phone data on your phone") : Translation.tr("Enable Contact Sync in KDE Connect on your phone"))
                     font.pixelSize: Appearance.font.pixelSize.normal
                     font.weight: Font.DemiBold
                     color: Appearance.colors.colSubtext

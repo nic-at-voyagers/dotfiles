@@ -1,3 +1,5 @@
+import qs
+import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
@@ -22,8 +24,11 @@ LazyLoader {
         if (screenHeight <= 0 || !root.contentItem)
             return 1.0;
         var baseScale = Math.max(0.75, Math.min(1.5, screenHeight / 1080.0));
-        var barSpace = Config.options.bar.vertical ? 0 : Appearance.sizes.barHeight;
-        var maxAllowedHeight = screenHeight - barSpace - Appearance.sizes.elevationMargin * 2 - 40;
+        var barSpace = BarPlacement.vertical ? 0 : Appearance.sizes.barHeight;
+        // The wrapped frame and a pinned dock take room from the screen too; a popup sized
+        // against the bare screen ran over them.
+        var edgeSpace = root.item ? (BarPlacement.vertical ? root.item.edgeInset("top") + root.item.edgeInset("bottom") : root.item.edgeInset(BarPlacement.bottom ? "top" : "bottom") + root.item.dockReserveOn(BarPlacement.bottom ? "bottom" : "top")) : 0;
+        var maxAllowedHeight = screenHeight - barSpace - edgeSpace - Appearance.sizes.elevationMargin * 2 - 40;
         var maxAllowedWidth = (screenWidth > 0 ? screenWidth : 1920) * 0.9;
         
         var userMultiplier = Config.options?.bar?.tooltips?.popupScaleMultiplier ?? 1.0;
@@ -46,6 +51,10 @@ LazyLoader {
     property bool animate: true
     property bool animateHeight: true
     property bool stickyHover: false
+    // Keeps a sticky-hover popup open while the pointer is away — e.g. while
+    // the user is typing into it. Releasing it re-checks the hover state.
+    property bool holdOpen: false
+    onHoldOpenChanged: if (!holdOpen) _evaluateStickyState()
     property int keyboardFocus: WlrKeyboardFocus.None
 
     property bool customPosition: false
@@ -73,7 +82,11 @@ LazyLoader {
     property bool _isClosing: false
     property bool _reopenPending: false
 
-    readonly property bool _computedActive: Config.options.bar.tooltips.enablePopups && ((Config.options.bar.tooltips.clickToShow || forceClick) ? _clickActive : (stickyHover ? _stickyActive : (_targetHovered && _openDebounced)))
+    property string popupId: ""
+    readonly property string screenName: root.hoverTarget?.QsWindow?.window?.screen?.name ?? root.QsWindow?.window?.screen?.name ?? ""
+    readonly property bool _ipcActive: popupId !== "" && GlobalStates.isBarPopupOpen(popupId, screenName)
+
+    readonly property bool _computedActive: _ipcActive || (BarInteraction.enablePopups && ((BarInteraction.clickToShow || forceClick) ? _clickActive : (stickyHover ? _stickyActive : (_targetHovered && _openDebounced))))
 
     property bool _openDebounced: false
 
@@ -106,14 +119,91 @@ LazyLoader {
         property Timer grace: Timer {
             interval: 100 + Math.max(0, (Config.options && Config.options.bar && Config.options.bar.tooltips && Config.options.bar.tooltips.closeDelay) ? Config.options.bar.tooltips.closeDelay : 0)
             onTriggered: {
+                if (root._ipcActive || root.holdOpen)
+                    return;
                 root._popupHovered = false;
                 root._stickyActive = false;
             }
         }
     }
 
+    // ── Touch ───────────────────────────────────────────────────────────────
+    /**
+     * Opening from a real press, not from hover.
+     *
+     * Click-to-show was still driven entirely by `containsMouse`: a mouse press happens to
+     * set that flag on the way in, so a click looked like it worked. A finger does not.
+     * There is no hover to synthesise on a touchscreen, and the widgets set
+     * `hoverEnabled: !BarInteraction.clickToShow`, so on the touch-first family — the one
+     * family where click-to-show is *forced on* — nothing ever set `_clickActive` and the
+     * popups simply never appeared.
+     *
+     * The target's own press signal is the honest trigger, and it fires for a mouse, a
+     * finger and a stylus alike. MouseArea and RippleButton both have one; anything else
+     * keeps the old behaviour, since `ignoreUnknownSignals` makes an absent signal a no-op
+     * rather than an error.
+     */
+    property real _lastDismissMs: -Infinity
+    readonly property int _dismissGuardMs: 350
+
+    /// Off where the host already drives `_clickActive` from its own click handler. Two
+    /// things toggling the same flag on one gesture cancel out: the press opens the popup
+    /// and the release the host handles closes it again, so it never appears.
+    property bool touchToggle: true
+
+    property Connections _touchTrigger: Connections {
+        target: (root.touchToggle && (BarInteraction.clickToShow || root.forceClick))
+            ? root.hoverTarget : null
+        ignoreUnknownSignals: true
+        // MouseArea raises `pressed`. RippleButton replaces Control's own pointer handling
+        // with an inner MouseArea and only drives `down`, so Control's `pressed` signal
+        // never fires there — the two together cover every target the bar actually uses,
+        // and ignoreUnknownSignals makes the one a given target lacks a no-op.
+        function onPressed(mouse) {
+            // A widget that cycles on the right button keeps that press away from the popup.
+            if (mouse?.button === Qt.RightButton && root.hoverTarget?.rightClickCycles)
+                return;
+            root.toggleFromPress();
+        }
+        function onDownChanged() {
+            if (root.hoverTarget?.down)
+                root.toggleFromPress();
+        }
+    }
+
+    /**
+     * A press on the widget: open it, or close it if this press is what dismissed it.
+     *
+     * The focus grab clears on a press outside the popup, and the bar is outside the popup,
+     * so tapping the widget while its popup is up arrives here as "closed already". Without
+     * the guard this would read that as "closed, so open it" and the popup would never shut
+     * from its own button — the one control a finger is certain to find.
+     */
+    function toggleFromPress() {
+        if (Date.now() - root._lastDismissMs < root._dismissGuardMs)
+            return;
+        if (root._ipcActive && root.popupId !== "") {
+            GlobalStates.closeBarPopup(root.popupId, root.screenName);
+            root._lastDismissMs = Date.now();
+            return;
+        }
+        if (root._clickActive) {
+            root.close();
+            root._lastDismissMs = Date.now();
+            return;
+        }
+        if (root._isClosing) {
+            root._reopenPending = true;
+            return;
+        }
+        root._clickActive = true;
+    }
+
     // Dismiss the popup regardless of which mode opened it (click, sticky hover or plain hover).
     function close() {
+        if (root._ipcActive && root.popupId !== "") {
+            GlobalStates.closeBarPopup(root.popupId, root.screenName);
+        }
         _clickActive = false;
         _stickyActive = false;
         _openDebounced = false;
@@ -161,13 +251,13 @@ LazyLoader {
             _reopenPending = false;
         }
 
-        if (Config.options.bar.tooltips.clickToShow || forceClick) {
-            if (_targetHovered && !root._clickActive && !root._isClosing) {
-                root._clickActive = true;
-            }
-        } else {
+        // Deliberately not opening from hover in click mode. A mouse press happens to set
+        // containsMouse on its way in, which is the only reason opening from hover ever
+        // looked like clicking — and it fires *before* the press signal, so leaving it here
+        // made the press arrive at an already-open popup and shut it again. One trigger:
+        // toggleFromPress.
+        if (!(BarInteraction.clickToShow || forceClick))
             _evaluateStickyState();
-        }
     }
 
     onActiveChanged: {
@@ -188,10 +278,46 @@ LazyLoader {
         readonly property real screenWidth: popupWindow.screen?.width ?? 0
         readonly property real screenHeight: popupWindow.screen?.height ?? 0
 
-        anchors.left: root.customPosition ? root.anchorLeft : (!Config.options.bar.vertical || (Config.options.bar.vertical && !Config.options.bar.bottom))
-        anchors.right: root.customPosition ? root.anchorRight : (Config.options.bar.vertical && Config.options.bar.bottom)
-        anchors.top: root.customPosition ? root.anchorTop : (Config.options.bar.vertical || (!Config.options.bar.vertical && !Config.options.bar.bottom))
-        anchors.bottom: root.customPosition ? root.anchorBottom : (!Config.options.bar.vertical && Config.options.bar.bottom)
+        // The sidebars push the vertical bar inward (TopLayerPanel offsets the bar's x by
+        // the same animated width). The popup is anchored by layer-shell margins, which know
+        // nothing about that push, so it must add the offset itself — otherwise it stays at
+        // the bar's resting position and ends up underneath the open sidebar. Same side,
+        // same monitor, following the animated clock so the popup tracks the motion both ways.
+        readonly property real sidebarPush: {
+            const screenName = popupWindow.screen?.name ?? "";
+            if (screenName === "")
+                return 0;
+            if (!BarPlacement.bottom && screenName === GlobalStates.effectiveLeftMonitor)
+                return GlobalStates.animatedLeftSidebarWidth;
+            if (BarPlacement.bottom && screenName === GlobalStates.effectiveRightMonitor)
+                return GlobalStates.animatedRightSidebarWidth;
+            return 0;
+        }
+
+        // Room the popup must leave at each screen edge besides the bar: the wrapped frame's
+        // ring and a pinned dock's exclusive zone. The window ignores the compositor's zones
+        // (it is placed from the screen edge, like the bar), so it has to add them itself —
+        // clamped to the bare screen, a popup near an end of the bar sat on the frame and
+        // over a dock lying beside the widget. The popup's elevation margin then keeps the
+        // same gap from the frame and the dock that it keeps from the bar.
+        readonly property string screenName: popupWindow.screen?.name ?? ""
+        readonly property real frameInset: Config.options?.appearance?.fakeScreenRounding === 3 ? (Config.options?.appearance?.wrappedFrameThickness ?? 0) : 0
+        readonly property var dockInset: (Config.options?.dock?.enable ?? false) ? (GlobalStates.dockInsets[popupWindow.screenName] ?? null) : null
+        function dockReserveOn(side) {
+            return (popupWindow.dockInset && popupWindow.dockInset.side === side) ? (popupWindow.dockInset.reserved ?? 0) : 0;
+        }
+        function edgeInset(side) {
+            return popupWindow.frameInset + popupWindow.dockReserveOn(side);
+        }
+        // The bar's own edge: the bar's zone already covers the frame there, so only a dock
+        // pinned on that same edge pushes the popup further in.
+        readonly property string barSide: BarPlacement.vertical ? (BarPlacement.bottom ? "right" : "left") : (BarPlacement.bottom ? "bottom" : "top")
+        readonly property real barSideDock: popupWindow.dockReserveOn(popupWindow.barSide)
+
+        anchors.left: root.customPosition ? root.anchorLeft : (!BarPlacement.vertical || (BarPlacement.vertical && !BarPlacement.bottom))
+        anchors.right: root.customPosition ? root.anchorRight : (BarPlacement.vertical && BarPlacement.bottom)
+        anchors.top: root.customPosition ? root.anchorTop : (BarPlacement.vertical || (!BarPlacement.vertical && !BarPlacement.bottom))
+        anchors.bottom: root.customPosition ? root.anchorBottom : (!BarPlacement.vertical && BarPlacement.bottom)
 
         implicitWidth: popupBackground.targetWidth + Appearance.sizes.elevationMargin * 2 + root.popupBackgroundMargin
         implicitHeight: popupBackground._windowHeight + Appearance.sizes.elevationMargin * 2 + root.popupBackgroundMargin
@@ -220,36 +346,41 @@ LazyLoader {
                 if (root.customPosition) {
                     return root.customMarginLeft;
                 }
-                if (!Config.options.bar.vertical) {
-                    if (!root.hoverTarget || !root.QsWindow)
-                        return 0;
-                    var targetPos = root.QsWindow.mapFromItem(root.hoverTarget, 0, 0);
-                    var centeredX = targetPos.x + (root.hoverTarget.width - popupWindow.implicitWidth) / 2;
-                    var minX = 0;
-                    var maxX = screenWidth - popupWindow.implicitWidth;
+                if (!BarPlacement.vertical) {
+                    var minX = popupWindow.edgeInset("left");
+                    var maxX = screenWidth - popupWindow.implicitWidth - popupWindow.edgeInset("right");
+                    var centeredX;
+                    if (!root.hoverTarget || !root.QsWindow) {
+                        if (!(screenWidth > 0 && popupWindow.implicitWidth > 0))
+                            return 0;
+                        centeredX = (minX + maxX) / 2;
+                    } else {
+                        var targetPos = root.QsWindow.mapFromItem(root.hoverTarget, 0, 0);
+                        centeredX = targetPos.x + (root.hoverTarget.width - popupWindow.implicitWidth) / 2;
+                    }
                     return Math.max(minX, Math.min(maxX, centeredX));
                 }
-                return Appearance.sizes.verticalBarWidth;
+                return Appearance.sizes.verticalBarWidth + popupWindow.sidebarPush + popupWindow.barSideDock;
             }
 
             top: {
                 if (root.customPosition) {
                     return root.customMarginTop;
                 }
-                if (!Config.options.bar.vertical) {
-                    return Appearance.sizes.barHeight;
+                if (!BarPlacement.vertical) {
+                    return Appearance.sizes.barHeight + popupWindow.barSideDock;
                 }
                 if (!root.hoverTarget || !root.QsWindow)
-                    return 0;
+                    return popupWindow.edgeInset("top");
                 var targetPos = root.QsWindow.mapFromItem(root.hoverTarget, 0, 0);
                 var centeredY = targetPos.y + (root.hoverTarget.height - popupWindow.implicitHeight) / 2;
-                var minY = 0;
-                var maxY = screenHeight - popupWindow.implicitHeight;
+                var minY = popupWindow.edgeInset("top");
+                var maxY = screenHeight - popupWindow.implicitHeight - popupWindow.edgeInset("bottom");
                 return Math.max(minY, Math.min(maxY, centeredY));
             }
 
-            right: root.customPosition ? root.customMarginRight : Appearance.sizes.verticalBarWidth
-            bottom: root.customPosition ? root.customMarginBottom : Appearance.sizes.barHeight
+            right: root.customPosition ? root.customMarginRight : Appearance.sizes.verticalBarWidth + popupWindow.sidebarPush + popupWindow.barSideDock
+            bottom: root.customPosition ? root.customMarginBottom : Appearance.sizes.barHeight + popupWindow.barSideDock
         }
 
         WlrLayershell.namespace: "quickshell:popup"
@@ -260,11 +391,32 @@ LazyLoader {
         HyprlandFocusGrab {
             id: dismissGrab
             windows: [popupWindow]
-            active: root.selfDismiss && (Config.options.bar.tooltips.clickToShow || root.forceClick) && root._computedActive && popupWindow._dismissGrabArmed
+            active: !root._ipcActive && root.selfDismiss && (BarInteraction.clickToShow || root.forceClick) && root._computedActive && popupWindow._dismissGrabArmed
             onCleared: () => {
+                // Stamped so a press on the widget that caused this clear is understood as
+                // the dismissal it was, instead of reopening what it just closed.
+                root._lastDismissMs = Date.now();
                 root._clickActive = false;
             }
         }
+
+        // Other shell modules (sidebars, cheatsheet, usage stats) run a HyprlandFocusGrab
+        // that routes ALL pointer input to their grabbed windows. With such a grab active,
+        // hover and clicks aimed at this popup were silently denied. Joining the shared
+        // grab as persistent lets the compositor deliver input here while a module is
+        // open — the same mechanism BarWindow.qml already uses for the bar itself.
+        // Click-to-show popups are excluded: they run their own dismissGrab above.
+        readonly property bool joinsSharedGrab: !(root.selfDismiss
+            && (BarInteraction.clickToShow || root.forceClick)) || root._ipcActive
+
+        function updateSharedGrabMembership() {
+            if (popupWindow.joinsSharedGrab && root.active)
+                GlobalFocusGrab.addPersistent(popupWindow);
+            else
+                GlobalFocusGrab.removePersistent(popupWindow);
+        }
+
+        Component.onDestruction: GlobalFocusGrab.removePersistent(popupWindow)
 
         property real animProgress: 0.0
         readonly property real popupOpenProgress: animProgress
@@ -277,8 +429,8 @@ LazyLoader {
             // directly using the root.active property, matching HourlyForecast's pattern.
         }
 
-        readonly property bool isBarVertical: Config.options.bar.vertical
-        readonly property bool isBarBottom: Config.options.bar.bottom
+        readonly property bool isBarVertical: BarPlacement.vertical
+        readonly property bool isBarBottom: BarPlacement.bottom
         readonly property real slideOffset: 35
 
         readonly property real slideX: {
@@ -294,10 +446,14 @@ LazyLoader {
         }
 
         readonly property Item heroItem: {
-            if (!root.contentItem)
+            let container = root.contentItem;
+            // Lazy popups wrap their body in a Loader; the hero is inside the loaded item.
+            if (container && container.sourceComponent !== undefined)
+                container = container.item;
+            if (!container)
                 return null;
-            for (let i = 0; i < root.contentItem.children.length; i++) {
-                let child = root.contentItem.children[i];
+            for (let i = 0; i < container.children.length; i++) {
+                let child = container.children[i];
                 if (child.visible && child.width > 0)
                     return child;
             }
@@ -353,8 +509,8 @@ LazyLoader {
                     return;
 
                 root._reopenPending = false;
-                if (root._targetHovered || Config.options.bar.tooltips.clickToShow || root.forceClick) {
-                    if (Config.options.bar.tooltips.clickToShow || root.forceClick)
+                if (root._targetHovered || BarInteraction.clickToShow || root.forceClick) {
+                    if (BarInteraction.clickToShow || root.forceClick)
                         root._clickActive = true;
                     else if (root.stickyHover)
                         root._stickyActive = true;
@@ -373,6 +529,7 @@ LazyLoader {
                 } else {
                     popupWindow.animProgress = 0.0;
                 }
+                popupWindow.updateSharedGrabMembership();
             }
             function on_IsClosingChanged() {
                 if (root._isClosing) {
@@ -387,7 +544,7 @@ LazyLoader {
                 }
             }
             function on_ComputedActiveChanged() {
-                if (root._computedActive && root.selfDismiss) {
+                if (root._computedActive && root.selfDismiss && !root._ipcActive) {
                     popupWindow._dismissGrabArmed = false;
                     dismissGrabArmTimer.restart();
                 } else {
@@ -398,11 +555,12 @@ LazyLoader {
         }
 
         Component.onCompleted: {
-            if (root.selfDismiss && Config.options.bar.tooltips.clickToShow) {
+            if (root.selfDismiss && (BarInteraction.clickToShow || root.forceClick) && !root._ipcActive) {
                 dismissGrabArmTimer.restart();
             }
             popupWindow.animProgress = 0.0;
             openAnimSeq.start();
+            popupWindow.updateSharedGrabMembership();
         }
 
         Timer {
@@ -431,13 +589,19 @@ LazyLoader {
 
             Rectangle {
                 id: popupBackground
+
+                ShellRegionTarget {
+                    target: popupBackground
+                    label: Translation.tr("Popup")
+                    namespace: "quickshell:popup"
+                }
                 readonly property real margin: 10
 
                 readonly property real targetWidth: ((root.contentItem?.implicitWidth ?? 0) + margin * 2) * root.layoutScale
                 readonly property real targetHeight: ((root.contentItem?.implicitHeight ?? 0) + margin * 2) * root.layoutScale
 
-                property bool isVertical: Config.options.bar.vertical
-                property bool isBottom: Config.options.bar.bottom
+                property bool isVertical: BarPlacement.vertical
+                property bool isBottom: BarPlacement.bottom
                 property int elevation: Appearance.sizes.elevationMargin
 
                 property real _commitHeight: 0

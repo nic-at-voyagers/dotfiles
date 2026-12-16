@@ -1,0 +1,16 @@
+{
+    "schema": 1,
+    "presets": {
+        "a": {
+            "repo": "Surajann/blue:a",
+            "baseRepo": "Surajann/blue",
+            "subpath": "presets/a",
+            "path": "/home/nic/.config/illogical-impulse/preset-store/Surajann__blue",
+            "commit": "6b8d39560db75436148710602a83eaaa52620b8a",
+            "version": "1.0.1",
+            "configVersion": 35,
+            "owned": false,
+            "installedAt": "2026-12-14"
+        }
+    }
+}

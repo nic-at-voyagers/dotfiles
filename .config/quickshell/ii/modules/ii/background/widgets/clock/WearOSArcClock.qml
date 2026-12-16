@@ -126,7 +126,7 @@ Item {
                 const currentMonth = today.getMonth();
                 const currentYear = today.getFullYear();
                 let todayEvts = [];
-                if (CalendarService.khalAvailable && CalendarService.events) {
+                if (CalendarService.eventsAvailable && CalendarService.events) {
                     for (let i = 0; i < CalendarService.events.length; i++) {
                         let evt = CalendarService.events[i];
                         let taskDate = new Date(evt.startDate);
@@ -202,7 +202,7 @@ Item {
         id: mainCircle
         anchors.fill: parent
         radius: width / 2
-        color: root.cardBgColor
+        color: WidgetColorScheme.tintBackground(root.cardBgColor)
         clip: true
 
         Behavior on color {

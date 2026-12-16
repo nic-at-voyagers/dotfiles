@@ -16,10 +16,21 @@ import Quickshell
  *  - component:  page file, relative to the ii config root
  *  - subPages:   widget config files opened from this page, relative to
  *                modules/settings/configs/ (used for search indexing)
+ *  - searchSubPages: { searchSource: subPage } for a search source that indexes
+ *                a sub-page's options, so its results open that sub-page
  *  - aliases:    extra untranslated search terms (old page names etc.)
  *  - hidden:     not shown in the sidebar, excluded from keyboard cycling.
  *                Hidden pages must stay at the END of the list.
+ *  - families:   panel families this page applies to. Absent means every family.
+ *                A restricted family (tablet) does not render some surfaces at all,
+ *                and a settings page for a surface that cannot exist is worse than
+ *                no page: every switch on it is inert. Filtering happens in the
+ *                sidebar and in keyboard cycling; the flat `pages` array keeps every
+ *                entry so page indices stay stable across families.
  *  - searchable: set false to skip the file during search indexing
+ *  - movedTo:    id of the page that now holds this one's content. The entry stays so
+ *                deep links (IPC, AI, RelatedChip, old bookmarks) keep working:
+ *                SettingsWindow.pageIndexById() resolves it to the target page.
  */
 Singleton {
     // Group 1 – Look & Feel
@@ -37,8 +48,8 @@ Singleton {
             "name": "Colors & Themes",
             "icon": "palette",
             "component": "modules/settings/configs/ColorsThemesConfig.qml",
-            "subPages": ["widgets/OpenRGBConfig.qml", "widgets/WallpaperEngineConfig.qml"],
-            "searchSources": ["sections/ColorsPreviewSection.qml", "sections/ColorsSchedulingSection.qml", "sections/ColorsWallpaperThemingSection.qml", "sections/ColorsWallpaperVariantsSection.qml"],
+            "subPages": ["widgets/OpenRGBConfig.qml", "widgets/WallpaperEngineConfig.qml", "widgets/MatugenTemplatesConfig.qml"],
+            "searchSources": ["sections/ColorsPreviewSection.qml", "sections/ColorsSchedulingSection.qml", "sections/ColorsWallpaperThemingSection.qml", "sections/ColorsWallpaperVariantsSection.qml", "sections/ColorsPickerSection.qml"],
             "aliases": []
         },
         {
@@ -46,17 +57,22 @@ Singleton {
             "name": "Bar",
             "icon": "space_bar",
             "component": "modules/settings/configs/BarConfig.qml",
-            "subPages": ["widgets/BarWidgetsWaffleConfig.qml", "widgets/ActiveWindowConfig.qml", "widgets/MediaPlayerConfig.qml", "widgets/UtilButtonsConfig.qml", "widgets/KeyboardLayoutConfig.qml", "widgets/SystemMonitorConfig.qml", "widgets/IndicatorsConfig.qml", "widgets/SportsConfig.qml", "widgets/BluetoothConfig.qml", "widgets/SystemTrayConfig.qml", "widgets/BatteryConfig.qml", "widgets/DashboardButtonConfig.qml", "widgets/ClockDateWidgetConfig.qml", "widgets/WaffleTweaksConfig.qml", "widgets/DockToPanelConfig.qml", "widgets/BarScrollActionsConfig.qml", "widgets/BarTooltipsConfig.qml", "widgets/BarPopupsConfig.qml"],
-            "searchSources": ["sections/BarLayoutSection.qml", "sections/BarBehaviorSection.qml", "sections/BarMonitorsSection.qml"],
-            "aliases": ["Bar & Status Bar", "Status Bar", "Shell mode", "Waffle"]
+            "searchComponent": false,
+            "searchSources": ["sections/BarPlacementSection.qml", "sections/BarAppearanceSection.qml"],
+            "subPages": ["widgets/BarAppearanceConfig.qml", "widgets/BarLayoutConfig.qml", "widgets/BarWidgetsWaffleConfig.qml", "widgets/ActiveWindowConfig.qml", "widgets/SearchBarWidgetConfig.qml", "widgets/DateBarWidgetConfig.qml", "widgets/ClockBarWidgetConfig.qml", "widgets/WeatherBarWidgetConfig.qml", "widgets/MediaPlayerConfig.qml", "widgets/UtilButtonsConfig.qml", "widgets/KeyboardLayoutConfig.qml", "widgets/SystemMonitorConfig.qml", "widgets/AiPlanUsageConfig.qml", "widgets/PortWatcherConfig.qml", "widgets/PasswordManagerConfig.qml", "widgets/NetworkSpeedConfig.qml", "widgets/PrivacyPillConfig.qml", "widgets/IndicatorsConfig.qml", "widgets/RecordIndicatorConfig.qml", "widgets/BluetoothConfig.qml", "widgets/SystemTrayConfig.qml", "widgets/BatteryConfig.qml", "widgets/DashboardButtonConfig.qml", "widgets/ClockDateWidgetConfig.qml", "widgets/WaffleTweaksConfig.qml", "widgets/DockToPanelConfig.qml", "widgets/BarScrollActionsConfig.qml", "widgets/BarTooltipsConfig.qml", "widgets/BarPopupsConfig.qml"],
+            "aliases": ["Bar & Status Bar", "Status Bar", "Shell mode", "Waffle", "Bar appearance", "Bar layout", "Bar style", "Brand icon", "Bar popups", "Floating popups", "Click bar to open sidebars"]
         },
         {
             "id": "wallpaper",
             "name": "Background",
             "icon": "wallpaper",
             "component": "modules/settings/configs/BackgroundConfig.qml",
-            "subPages": ["widgets/ParallaxConfig.qml", "widgets/MediaModeBackgroundConfig.qml"],
-            "aliases": ["Wallpaper", "Backgrounds", "Wallpaper Engine"]
+            "subPages": ["widgets/ParallaxConfig.qml", "widgets/MediaModeBackgroundConfig.qml", "widgets/DepthEffectConfig.qml", "widgets/VideoWallpaperConfig.qml"],
+            "searchComponent": false,
+            "searchSources": ["sections/BackgroundOptionsSection.qml", "sections/ContextMenusOptionsSection.qml"],
+            // The context menus page is a sub-page here; its options open it.
+            "searchSubPages": { "sections/ContextMenusOptionsSection.qml": "widgets/ContextMenusConfig.qml" },
+            "aliases": ["Wallpaper", "Backgrounds", "Wallpaper Engine", "Context menus", "Right-click menu", "Compact menu", "Custom commands"]
         },
         {
             "id": "interfaceFonts",
@@ -64,15 +80,33 @@ Singleton {
             "icon": "font_download",
             "component": "modules/settings/configs/InterfaceFontsConfig.qml",
             "subPages": ["widgets/CustomFontsConfig.qml"],
-            "aliases": ["Base Icon Themes", "Decorative Options"]
+            "searchComponent": false,
+            "searchSources": ["sections/InterfaceFontsOptionsSection.qml"],
+            "aliases": ["Base Icon Themes", "Decorative Options", "Shell family", "Panel family", "Tablet mode", "Waffle", "illogical-impulse", "Switch shell", "QR code", "QR style"]
         },
         {
             "id": "presets",
             "name": "Presets",
             "icon": "auto_awesome",
             "component": "modules/settings/configs/PresetsConfig.qml",
-            "subPages": [],
+            "subPages": [
+                "presets/PublishSubPage.qml",
+                "presets/PresetDetailSubPage.qml",
+                "presets/PushUpdateSubPage.qml",
+                "presets/PresetScreenshotsSubPage.qml",
+                "presets/PresetDiffSubPage.qml"
+            ],
             "aliases": []
+        },
+        {
+            "id": "tablet",
+            "name": "Tablet",
+            "icon": "tablet_android",
+            "component": "modules/settings/configs/TabletConfig.qml",
+            // Only for the family it configures. Everything on it is inert elsewhere.
+            "families": ["tablet"],
+            "subPages": [],
+            "aliases": ["Shade", "Home screen", "Dock", "App drawer", "Gestures", "Android"]
         },
         {
             "id": "sidebars",
@@ -80,15 +114,26 @@ Singleton {
             "icon": "side_navigation",
             "component": "modules/settings/configs/SidebarsConfig.qml",
             "subPages": ["widgets/SidebarQuickTogglesConfig.qml", "widgets/ScreenCornersConfig.qml"],
+            "searchComponent": false,
+            "searchSources": ["sections/SidebarsOptionsSection.qml"],
             "aliases": ["Sidebars & Panels", "Panels"]
         },
         {
             "id": "dock",
+            // The tablet family draws no ii dock; an Android-style dock replaces it.
+            "families": ["ii", "waffle"],
             "name": "Dock",
             "icon": "dock_to_bottom",
             "component": "modules/settings/configs/DockConfig.qml",
-            "subPages": [],
-            "aliases": []
+            "subPages": [
+                "widgets/DockUtilitiesConfig.qml",
+                "widgets/DockOverviewButtonConfig.qml",
+                "widgets/DockAppearanceConfig.qml",
+                "widgets/DockLivePreviewConfig.qml",
+                "widgets/DockMagnificationConfig.qml"
+            ],
+            "searchSources": ["sections/DockLookSection.qml", "sections/DockWidgetsSection.qml"],
+            "aliases": ["Dock Content", "Dock Widgets", "Widgets & buttons", "Utility widgets", "Dock presets", "Dock folders", "Stopwatch", "Pomodoro", "Shelf", "Color picker", "Dock Appearance", "Taskbar", "Pinned apps", "Magnification", "Smart grouping"]
         },
         {
             "id": "workspaces",
@@ -96,7 +141,9 @@ Singleton {
             "icon": "workspaces",
             "component": "modules/settings/configs/WorkspacesConfig.qml",
             "subPages": ["widgets/DockWorkspaceConfig.qml"],
-            "aliases": ["Tint workspaces icons"]
+            "searchComponent": false,
+            "searchSources": ["sections/WorkspacesOptionsSection.qml"],
+            "aliases": ["Tint workspaces icons", "Active indicator", "Numerals", "Workspace arranger", "Workspace compactor", "Insert workspace", "Close workspace gaps"]
         },
         {
             "id": "overview",
@@ -116,27 +163,56 @@ Singleton {
         },
         {
             "id": "dynamicIsland",
+            // No notch on a fixed tablet status bar.
+            "families": ["ii", "waffle"],
             "name": "Dynamic Island",
             "icon": "water_drop",
             "component": "modules/settings/configs/DynamicIslandConfig.qml",
-            "subPages": [],
-            "aliases": []
+            "subPages": [
+                "widgets/DynamicIslandActivitiesConfig.qml",
+                "features/TeleprompterConfig.qml"
+            ],
+            "searchSources": ["sections/DynamicIslandModeSection.qml", "sections/DynamicIslandActivitiesSection.qml"],
+            "aliases": ["Notch", "Floating notch", "Activity notches", "Island activities", "Earbuds battery", "Weather", "Dynamic Island in bar center"]
         },
         {
             "id": "overlays",
-            "name": "Overlays & OSD",
-            "icon": "picture_in_picture",
+            "name": "Apps & Overlays",
+            "icon": "apps",
             "component": "modules/settings/configs/OverlaysConfig.qml",
-            "subPages": ["widgets/GameOverlayConfig.qml", "widgets/OnScreenKeyboardConfig.qml"],
-            "aliases": ["System Overlays", "Media overlay", "Game overlay"]
+            "subPages": [
+                "overlays/OsdConfig.qml",
+                "overlays/KeyboardConfig.qml",
+                "widgets/GameOverlayConfig.qml",
+                "widgets/PerfMonitorConfig.qml",
+                "widgets/OnScreenKeyboardConfig.qml",
+                "widgets/OsdIndicatorsConfig.qml"
+            ],
+            "aliases": ["Overlays & OSD", "System Overlays", "Media overlay", "Game overlay", "Performance HUD", "FPS counter", "MangoHud", "RivaTuner",
+                "OSD", "On-screen display", "On-screen keyboard", "Notes app", "Clock app", "EasyEffects app", "Live draw",
+                "App Usage", "Usage stats", "Screen time", "Digital wellbeing", "Sampler",
+                "Modes & Routines", "Modes", "Routines", "Automation", "Focus mode",
+                "System Health", "Health", "ii Vitals", "Vitals"]
+        },
+        {
+            "id": "modes",
+            // Folded into Apps & Overlays as an app card (2026-11-07)
+            "movedTo": "overlays",
+            "hidden": true,
+            "searchable": false,
+            "name": "Modes & Routines",
+            "icon": "tune",
+            "component": "modules/settings/configs/OverlaysConfig.qml",
+            "subPages": [],
+            "aliases": ["Modes", "Routines", "Automation", "Game detection", "Focus mode", "Do not disturb", "Gaming mode", "Activity log"]
         },
         {
             "id": "screenCapture",
             "name": "Screenshots & Recording",
             "icon": "screenshot_region",
             "component": "modules/settings/configs/ScreenCaptureConfig.qml",
-            "subPages": ["widgets/ScreenRecordingConfig.qml"],
-            "aliases": ["Region Selector", "Screenshot", "Screen recording", "Google Lens", "wf-recorder", "OBS"]
+            "subPages": ["widgets/ScreenRecordingConfig.qml", "widgets/ScreenCaptureLensConfig.qml"],
+            "aliases": ["Region Selector", "Screenshot", "Screen recording", "Google Lens", "wf-recorder", "OBS", "Circle to Search"]
         },
         {
             "id": "notifications",
@@ -152,38 +228,55 @@ Singleton {
             "icon": "search",
             "component": "modules/settings/configs/LauncherConfig.qml",
             "subPages": [
+                "widgets/LauncherSearchMatchingConfig.qml",
+                "widgets/LauncherResultsConfig.qml",
+                "ClipboardConfig.qml",
                 "widgets/LauncherSuggestionsConfig.qml",
                 "widgets/LauncherPrefixesConfig.qml",
-                "widgets/LauncherAliasesConfig.qml"
+                "widgets/LauncherAliasesConfig.qml",
+                "widgets/LauncherModulesConfig.qml",
+                "widgets/LauncherQuicklinksConfig.qml",
+                "widgets/LauncherWebSearchConfig.qml",
+                "widgets/LauncherSnippetsConfig.qml",
+                "widgets/LauncherShortcutsConfig.qml",
+                "widgets/LauncherTypeToSearchConfig.qml",
+                "widgets/LauncherAppearanceConfig.qml",
+                "widgets/LauncherDataConfig.qml"
             ],
-            "aliases": ["App Search", "Search Prefixes", "App Aliases"]
+            "aliases": ["App Search", "Search Prefixes", "App Aliases", "Search Modules", "Quicklinks", "Web search", "Engine shortcuts", "Search bangs", "Search suggestions", "Open address", "Search Shortcuts", "Type to search", "Type to run", "KRunner", "Launcher Privacy", "Search matching", "Typo tolerance", "Fuzzy matching", "Best match", "Result priority", "Clipboard", "Clipboard History", "Content detectors"]
         },
         {
-            "id": "clipboard",
-            "name": "Clipboard",
-            "icon": "content_paste",
-            "component": "modules/settings/configs/ClipboardConfig.qml",
+            "id": "dictation",
+            "name": "Dictation",
+            "icon": "mic",
+            "component": "modules/settings/configs/DictationConfig.qml",
             "subPages": [],
-            "aliases": ["Clipboard History Search"]
+            "aliases": ["Speech to text", "Voice typing", "Voxtype", "Whisper", "Transcription", "Dictate"]
         },
         {
             "id": "cheatSheet",
+            // A keyboard-shortcut reference, on a device with no keyboard.
+            "families": ["ii", "waffle"],
             "name": "Cheat Sheet",
             "icon": "help",
             "component": "modules/settings/configs/CheatSheetConfig.qml",
             "subPages": [],
-            "aliases": []
+            "searchComponent": false,
+            "searchSources": ["sections/CheatSheetOptionsSection.qml"],
+            "aliases": ["Shortcuts", "Keybinds", "Timetable", "Gmail", "Amino acids", "Commands reference", "Periodic table"]
         },
         {
             "id": "windows",
             "name": "Windows",
             "icon": "rule",
             "component": "modules/settings/configs/WindowsConfig.qml",
-            "subPages": [],
-            "aliases": ["Hyprland Rules", "Transparency", "Blur", "Gaps", "Borders"]
+            "subPages": ["widgets/WindowsBlurConfig.qml", "widgets/WindowsMotionConfig.qml", "widgets/WindowsLiquidGlassConfig.qml", "widgets/WindowsSwitcherConfig.qml"],
+            "aliases": ["Hyprland Rules", "Transparency", "Blur", "Advanced blur", "Gaps", "Borders", "Animations", "Alt+Tab", "Window switcher", "Task switcher"]
         },
         {
             "id": "tiling",
+            // Dragging windows into a tiling grid needs a pointer.
+            "families": ["ii", "waffle"],
             "name": "Window Tiling",
             "icon": "view_quilt",
             "component": "modules/settings/configs/TilingConfig.qml",
@@ -196,15 +289,38 @@ Singleton {
             "icon": "monitor",
             "component": "modules/settings/configs/DisplaysConfig.qml",
             "subPages": [],
-            "aliases": ["Monitors", "hyprmon", "Resolution", "Refresh rate", "Scale", "OLED Saver", "Blackout"]
+            "aliases": ["Monitors", "hyprmon", "Resolution", "Refresh rate", "Scale", "OLED Saver", "Blackout", "Always On Display", "AOD"]
+        },
+        {
+            "id": "hyprland",
+            "name": "Hyprland",
+            "icon": "instant_mix",
+            "component": "modules/settings/configs/HyprlandConfig.qml",
+            "subPages": [],
+            "searchSources": ["hyprland/InputTab.qml", "hyprland/LayoutTab.qml", "hyprland/ShortcutsTab.qml", "hyprland/DefaultAppsTab.qml", "hyprland/RulesTab.qml", "hyprland/EnvironmentTab.qml", "hyprland/AllOptionsTab.qml"],
+            "aliases": ["Compositor", "Keyboard layout", "Key repeat", "Mouse", "Touchpad", "Cursor", "Dwindle", "Master layout", "Keybinds", "Default apps", "Default applications", "XDG", "MIME types", "File associations", "Window rules", "Layer rules", "Environment variables", "hyprland.conf", "custom lua"]
+        },
+        {
+            "id": "startup",
+            "name": "Startup & Services",
+            "icon": "rocket_launch",
+            "component": "modules/settings/configs/StartupServicesConfig.qml",
+            "subPages": ["startup/StartupEditConfig.qml"],
+            "aliases": ["Startup apps", "Startup programs", "Autostart", "Start at login", "exec-once", "execs.lua",
+                "Services", "systemd", "Daemons", "Units", "Timers", "Enable service", "Disable service",
+                "Failed services", "journalctl", "Service log", "keyd"]
         },
         {
             "id": "touchGestures",
             "name": "Touch & Gestures",
             "icon": "touch_app",
             "component": "modules/settings/configs/TouchGesturesConfig.qml",
-            "subPages": [],
-            "aliases": ["Touchscreen", "Touch", "Swipe", "Gestures", "Edge gestures", "Tablet"]
+            "subPages": [
+                "widgets/TouchpadGesturesConfig.qml",
+                "widgets/TouchEdgeGesturesConfig.qml",
+                "widgets/TouchSensitivityConfig.qml"
+            ],
+            "aliases": ["Touchscreen", "Touch", "Swipe", "Gestures", "Edge gestures", "Tablet", "Calibration", "Touchpad", "Touchpad gestures", "Pinch", "Three finger swipe", "Four finger swipe"]
         },
         {
             "id": "mediaMusic",
@@ -220,13 +336,27 @@ Singleton {
             "icon": "translate",
             "component": "modules/settings/configs/LanguageTimeConfig.qml",
             "subPages": ["widgets/TimeDateFormatsConfig.qml"],
-            "aliases": ["Core Services", "Language & Translation", "Time & Date", "World Clocks", "Alarms", "Translator", "Date format", "Clock format", "Custom format strings"]
+            "aliases": ["Core Services", "Language & Translation", "Translate with AI", "AI translation", "Interface language", "Time & Date", "World Clocks", "Alarms", "Translator", "Date format", "Clock format", "Custom format strings"]
+        },
+        {
+            "id": "apis",
+            "name": "APIs",
+            "icon": "api",
+            "component": "modules/settings/configs/ApisConfig.qml",
+            "subPages": ["apis/SportsApiConfig.qml", "apis/WeatherApiConfig.qml"],
+            "aliases": ["Sports", "Sports tracker", "ESPN", "Scores", "Leagues", "Competitions", "Teams", "Football", "Soccer",
+                "Goal celebration", "Card notices", "Data sources", "Integrations",
+                "Weather", "Weather Service", "Open-Meteo", "Forecast", "Weather location", "GPS location", "Fahrenheit", "Celsius", "Polling interval"]
         },
         {
             "id": "weather",
+            // Folded into APIs as a source card (2026-11-08)
+            "movedTo": "apis",
+            "hidden": true,
+            "searchable": false,
             "name": "Weather",
             "icon": "cloud",
-            "component": "modules/settings/configs/WeatherConfig.qml",
+            "component": "modules/settings/configs/ApisConfig.qml",
             "subPages": [],
             "aliases": ["Core Services", "Weather Service"]
         },
@@ -235,16 +365,30 @@ Singleton {
             "name": "AI Assistant",
             "icon": "neurology",
             "component": "modules/settings/configs/AiAssistantConfig.qml",
-            "subPages": [],
-            "aliases": ["Core Services", "Gemini", "AI", "System prompt"]
+            "subPages": [
+                "ai/AiContextMemoryConfig.qml",
+                "ai/AiConversationAppearanceConfig.qml",
+                "ai/AiNotificationsConfig.qml",
+                "ai/AiUsageCostConfig.qml",
+                "ai/AiPromptPrivacyConfig.qml",
+                "ai/AiModelsKeysConfig.qml",
+                "ai/AiToolsPermissionsConfig.qml",
+                "ai/AiFilesVisionVoiceConfig.qml",
+                "ai/RagConfig.qml",
+                "ai/AiRequestLimitsConfig.qml",
+                "ai/AiRemoteAccessConfig.qml",
+                "ai/AdvancedAiConfig.qml",
+                "ai/CustomModelsConfig.qml"
+            ],
+            "aliases": ["Core Services", "Gemini", "AI", "System prompt", "Tokens", "Usage", "Context", "Memory", "Formatting", "Thinking", "Cost", "Privacy"]
         },
         {
             "id": "tasksAccounts",
             "name": "Accounts & Backup",
             "icon": "checklist",
             "component": "modules/settings/configs/TasksAccountsConfig.qml",
-            "subPages": ["widgets/GoogleDriveBackupConfig.qml", "widgets/AdvancedDriveConfig.qml"],
-            "aliases": ["Core Services", "Tasks & Accounts", "TickTick", "Tasks", "Accounts", "Google Drive", "Backup", "Cloud backup", "rclone"]
+            "subPages": ["widgets/GoogleDriveBackupConfig.qml", "widgets/AdvancedDriveConfig.qml", "widgets/CoreGoogleTasksConfig.qml", "widgets/CoreTickTickConfig.qml", "widgets/ShellBackupConfig.qml"],
+            "aliases": ["Core Services", "Tasks & Accounts", "TickTick", "Google Tasks", "Google Tasks API", "Tasks", "Accounts", "Google Drive", "Backup", "Cloud backup", "rclone", "Settings backup", "Restore", "Restore settings", "Export settings", "Import settings", "Zip"]
         },
         {
             "id": "soundAlerts",
@@ -259,25 +403,55 @@ Singleton {
             "name": "Power & Battery",
             "icon": "battery_android_full",
             "component": "modules/settings/configs/PowerConfig.qml",
-            "subPages": [],
-            "aliases": ["Core Services", "Suspend", "Battery warning", "Automatic suspend"]
+            "subPages": ["power/FanControlConfig.qml", "power/BatteryUsageConfig.qml",
+                "power/BatteryAlertsConfig.qml", "power/KeepAwakeConfig.qml"],
+            "aliases": ["Core Services", "Suspend", "Fan curve", "Fans", "Fan control", "Temperature",
+                "Thermals", "Turbo boost", "TCC offset", "Throttling", "Power mode", "Power profile",
+                "Power saver", "Performance", "Keep awake", "Battery history", "Battery usage by app",
+                "Keyboard backlight", "Low battery", "Critical battery", "Battery warning", "Automatic suspend",
+                "Charge limit", "Charge threshold", "Battery full notification", "Battery health"]
         },
         {
             "id": "usageStats",
+            // Folded into Apps & Overlays as an app card (2026-11-07)
+            "movedTo": "overlays",
+            "hidden": true,
+            "searchable": false,
             "name": "App Usage",
             "icon": "bar_chart",
-            "component": "modules/settings/configs/UsageStatsConfig.qml",
+            "component": "modules/settings/configs/OverlaysConfig.qml",
             "subPages": [],
-            "aliases": ["Usage stats", "Screen time", "App usage", "Digital wellbeing", "Energy per app", "RAPL", "History retention"]
+            "aliases": ["Usage stats", "Screen time", "App usage", "Digital wellbeing", "Energy per app", "RAPL", "History retention", "Sampler"]
+        },
+        {
+            "id": "network",
+            "name": "Network",
+            "icon": "wifi",
+            "component": "modules/settings/configs/NetworkConfig.qml",
+            "subPages": [],
+            "searchSources": ["network/WifiTab.qml", "network/BluetoothTab.qml", "network/HotspotTab.qml",
+                "network/WiredTab.qml"],
+            "aliases": ["Wi-Fi", "WiFi", "Wireless", "Bluetooth", "Pairing", "Hotspot", "Tethering", "Access point", "Ethernet", "Wired", "802.1X", "Enterprise Wi-Fi", "Hidden network", "NetworkManager", "IP address", "DNS"]
         },
         {
             "id": "devicesPhone",
             "name": "Devices & Phone",
             "icon": "smartphone",
             "component": "modules/settings/configs/DevicesPhoneConfig.qml",
-            "subPages": ["widgets/KdeConnectConfig.qml"],
-            "searchSources": ["sections/PhoneBluetoothImagesSection.qml"],
-            "aliases": ["Core Services", "scrcpy", "Bluetooth Device Images", "LocalSend", "Wireless debugging", "Phone"]
+            "subPages": ["devices/IiToolsConfig.qml"],
+            "searchSources": ["sections/PhoneBluetoothImagesSection.qml", "devices/LocalSendSection.qml"],
+            "aliases": ["Core Services", "Bluetooth Device Images", "LocalSend", "Phone", "KDE Connect", "File Sharing", "Share files", "ii tools", "ii link", "Companion app", "Pair phone", "Remote control", "Live updates"]
+        },
+        {
+            "id": "iiTools",
+            "movedTo": "devicesPhone",
+            "hidden": true,
+            "searchable": false,
+            "name": "ii tools",
+            "icon": "phonelink",
+            "component": "modules/settings/configs/devices/IiToolsConfig.qml",
+            "subPages": [],
+            "aliases": ["Android", "Phone app", "Companion app", "Pair phone", "Remote control", "Live updates", "ii link"]
         },
         {
             "id": "privacy",
@@ -292,15 +466,15 @@ Singleton {
             "name": "Lock Screen",
             "icon": "lock",
             "component": "modules/settings/configs/LockScreenConfig.qml",
-            "subPages": ["widgets/LockscreenNotificationsConfig.qml", "widgets/LockscreenEffectsConfig.qml", "widgets/LockscreenWidgetsConfig.qml"],
-            "aliases": []
+            "subPages": ["widgets/LockscreenNotificationsConfig.qml", "widgets/FingerprintConfig.qml"],
+            "searchSources": ["sections/LockLookSection.qml", "sections/LockGeneralSection.qml"],
+            "aliases": ["Fingerprint", "Biometrics", "fprintd", "Fingerprint reader", "Lock blur", "Vignette", "Color wash", "Desaturate"]
         },
         {
             "id": "about",
             "name": "About & Updates",
             "icon": "info",
             "component": "modules/settings/configs/AboutConfig.qml",
-            "subPages": [],
             "aliases": []
         },
         {
@@ -308,8 +482,17 @@ Singleton {
             "name": "User Profile",
             "icon": "account_circle",
             "component": "modules/settings/configs/UserProfileConfig.qml",
+            "subPages": ["widgets/BannerImageConfig.qml"],
+            "aliases": ["Profile", "Avatar Appearance", "Sidebar header", "Right Sidebar Banner"],
+            "hidden": true
+        },
+        {
+            "id": "clipboard",
+            "name": "Clipboard",
+            "icon": "content_paste",
+            "component": "modules/settings/configs/ClipboardConfig.qml",
             "subPages": [],
-            "aliases": ["Sidebar header"],
+            "aliases": ["Clipboard History Search", "Clipboard"],
             "hidden": true
         },
         {
@@ -323,6 +506,14 @@ Singleton {
             "searchable": false
         }
     ]
+    /// Whether a page applies to the running panel family. Pages without a `families`
+    /// field apply everywhere, which is the overwhelming majority.
+    function availableForFamily(page, family) {
+        if (!page || !page.families)
+            return true;
+        return page.families.indexOf(family ?? "ii") !== -1;
+    }
+
     readonly property var groups: [
         {
             "id": "lookAndFeel",
@@ -332,7 +523,7 @@ Singleton {
         {
             "id": "modules",
             "name": "Modules",
-            "pageIds": ["sidebars", "dock", "dynamicIsland"]
+            "pageIds": ["tablet", "sidebars", "dock", "dynamicIsland"]
         },
         {
             "id": "desktopWindows",
@@ -342,17 +533,17 @@ Singleton {
         {
             "id": "tools",
             "name": "Tools",
-            "pageIds": ["launcher", "clipboard", "screenCapture", "notifications", "overlays", "cheatSheet"]
+            "pageIds": ["launcher", "dictation", "screenCapture", "notifications", "overlays", "cheatSheet"]
         },
         {
             "id": "servicesIntegrations",
             "name": "Services & Integrations",
-            "pageIds": ["mediaMusic", "languageTime", "weather", "aiAssistant", "tasksAccounts"]
+            "pageIds": ["mediaMusic", "languageTime", "apis", "aiAssistant", "tasksAccounts", "devicesPhone"]
         },
         {
             "id": "system",
             "name": "System",
-            "pageIds": ["displays", "touchGestures", "soundAlerts", "power", "usageStats", "devicesPhone", "privacy", "about"]
+            "pageIds": ["displays", "hyprland", "startup", "network", "soundAlerts", "touchGestures", "power", "privacy", "about"]
         }
     ]
 

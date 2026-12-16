@@ -10,7 +10,10 @@ import qs.modules.common.models.quickToggles
 import qs.modules.common.widgets
 import qs.modules.waffle.looks
 import qs.modules.waffle.actionCenter.bluetooth
+import qs.modules.waffle.actionCenter.easyEffects
+import qs.modules.waffle.actionCenter.idleInhibitor
 import qs.modules.waffle.actionCenter.nightLight
+import qs.modules.waffle.actionCenter.screenShader
 import qs.modules.waffle.actionCenter.volumeControl
 import qs.modules.waffle.actionCenter.wifi
 
@@ -26,6 +29,17 @@ DelegateChooser {
             icon: "flash-off"
             menu: Component {
                 NightLightControl {}
+            }
+        }
+    }
+    DelegateChoice {
+        roleValue: "screenShader"
+        ActionCenterToggleButton {
+            toggleModel: ScreenShaderToggle {}
+            name: toggleModel.statusText
+            icon: "dark-theme"
+            menu: Component {
+                ScreenShaderControl {}
             }
         }
     }
@@ -66,6 +80,9 @@ DelegateChooser {
         ActionCenterToggleButton {
             toggleModel: EasyEffectsToggle {}
             icon: "device-eq"
+            menu: Component {
+                EasyEffectsControl {}
+            }
         }
     }
     DelegateChoice {
@@ -80,6 +97,9 @@ DelegateChooser {
         ActionCenterToggleButton {
             toggleModel: IdleInhibitorToggle {}
             icon: "drink-coffee"
+            menu: Component {
+                IdleInhibitorControl {}
+            }
         }
     }
     DelegateChoice {
@@ -137,6 +157,13 @@ DelegateChooser {
         }
     }
     DelegateChoice {
+        roleValue: "keypressDisplay"
+        ActionCenterToggleButton {
+            toggleModel: KeypressDisplayToggle {}
+            icon: "keyboard"
+        }
+    }
+    DelegateChoice {
         roleValue: "powerProfile"
         ActionCenterToggleButton {
             toggleModel: PowerProfilesToggle {}
@@ -149,6 +176,13 @@ DelegateChooser {
         ActionCenterToggleButton {
             toggleModel: ScreenSnipToggle {}
             icon: "cut"
+        }
+    }
+    DelegateChoice {
+        roleValue: "systemSounds"
+        ActionCenterToggleButton {
+            toggleModel: SystemSoundsToggle {}
+            icon: Config.options.sounds.enable ? "speaker" : "speaker-mute"
         }
     }
 }

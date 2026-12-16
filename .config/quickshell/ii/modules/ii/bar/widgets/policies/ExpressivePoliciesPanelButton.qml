@@ -1,6 +1,7 @@
 import QtQuick
 import qs
 import qs.services
+import qs.services.imageBrowsers
 import qs.modules.common
 import qs.modules.common.widgets
 
@@ -9,7 +10,9 @@ Item {
     readonly property string screenName: root.QsWindow?.window?.screen?.name ?? ""
     property bool vertical: false
     property bool showPing: false
-    property bool aiChatEnabled: Config.options.policies.ai !== 0
+    // Derived from Config (not Ai.enabled) so a disabled AI policy never
+    // instantiates the Ai singleton just to light the ping badge.
+    property bool aiChatEnabled: Number(Config.options?.policies?.ai ?? 1) !== 0
     property bool translatorEnabled: Config.options.sidebar.translator.enable
     property bool animeEnabled: Config.options.policies.weeb !== 0
     visible: true
@@ -17,8 +20,15 @@ Item {
     implicitWidth: vertical ? Appearance.sizes.verticalBarWidth - 8 : Appearance.sizes.baseBarHeight - 8
     implicitHeight: vertical ? Appearance.sizes.verticalBarWidth - 8 : Appearance.sizes.baseBarHeight - 8
 
+    // The shape, the symbol and the ping badge all follow the bar with the plate.
+    readonly property real contentScale: root.vertical
+        ? Appearance.sizes.verticalBarContentScale
+        : Appearance.sizes.barContentScale
+
     Connections {
-        target: Ai
+        // Ternary gate: when the policy is off, the singleton is never evaluated
+        // (and therefore never instantiated) by this widget.
+        target: root.aiChatEnabled ? AiResponseBus : null
         function onResponseFinished() {
             if (GlobalStates.sidebarLeftOpen)
                 return;
@@ -26,7 +36,7 @@ Item {
         }
     }
     Connections {
-        target: Booru
+        target: PanelSchedule.afterFirstPaint && root.animeEnabled ? Booru : null
         function onResponseFinished() {
             if (GlobalStates.sidebarLeftOpen)
                 return;
@@ -63,21 +73,25 @@ Item {
             || PhoneMicService.connecting
             || PhoneMicService.running)
 
+    BarWidgetPalette {
+        id: palette
+        colorMode: Config.options.bar.policies.colorMode
+    }
+
     RippleButton {
         id: button
         anchors.fill: parent
         buttonRadius: Appearance.rounding.full
 
-        // Approach 1 Vibrant Dynamic Colors
         colBackground: root.phoneIntegrationActive
             ? Appearance.colors.colErrorContainer
-            : (GlobalStates.sidebarLeftOpen ? Appearance.colors.colPrimary : Appearance.colors.colTertiary)
+            : (GlobalStates.sidebarLeftOpen ? palette.colBackgroundVariant : palette.colBackground)
         colBackgroundHover: root.phoneIntegrationActive
-            ? Appearance.colors.colErrorContainerHover ?? Appearance.colors.colErrorContainer
-            : (GlobalStates.sidebarLeftOpen ? Appearance.colors.colPrimaryHover : Appearance.colors.colTertiaryHover)
+            ? (Appearance.colors.colErrorContainerHover ?? Appearance.colors.colErrorContainer)
+            : (GlobalStates.sidebarLeftOpen ? palette.colBackgroundVariantHover : palette.colBackgroundHover)
         colRipple: root.phoneIntegrationActive
-            ? Appearance.colors.colErrorContainerActive ?? Appearance.colors.colErrorContainer
-            : (GlobalStates.sidebarLeftOpen ? Appearance.colors.colPrimaryActive : Appearance.colors.colTertiaryActive)
+            ? (Appearance.colors.colErrorContainerActive ?? Appearance.colors.colErrorContainer)
+            : (GlobalStates.sidebarLeftOpen ? palette.colBackgroundVariantActive : palette.colBackgroundActive)
 
         onPressed: {
             GlobalStates.toggleLeftSidebar(root.screenName);
@@ -86,7 +100,7 @@ Item {
         MaterialShape {
             id: shapeContainer
             anchors.centerIn: parent
-            implicitSize: root.vertical ? 28 : 22
+            implicitSize: Math.round((root.vertical ? 28 : 22) * root.contentScale)
 
             // Morph shape based on panel state
             shape: GlobalStates.sidebarLeftOpen ? MaterialShape.Shape.Clover4Leaf : MaterialShape.Shape.Cookie9Sided
@@ -94,7 +108,7 @@ Item {
             // Contrast shape color with button background
             color: root.phoneIntegrationActive
                 ? Appearance.colors.colOnErrorContainer
-                : (GlobalStates.sidebarLeftOpen ? Appearance.colors.colOnPrimary : Appearance.colors.colOnTertiary)
+                : (GlobalStates.sidebarLeftOpen ? palette.colOnBackgroundVariant : palette.colOnBackground)
 
             // Rotate shape 90 degrees smoothly
             rotation: GlobalStates.sidebarLeftOpen ? 90 : 0
@@ -118,7 +132,7 @@ Item {
                 colorize: true
                 color: root.phoneIntegrationActive
                     ? Appearance.colors.colErrorContainer
-                    : (GlobalStates.sidebarLeftOpen ? Appearance.colors.colPrimary : Appearance.colors.colTertiary)
+                    : (GlobalStates.sidebarLeftOpen ? palette.colBackgroundVariant : palette.colBackground)
 
                 // Negate rotation to keep the distro icon straight
                 rotation: -shapeContainer.rotation
@@ -129,11 +143,11 @@ Item {
                 anchors.centerIn: parent
                 visible: Config.options.bar.useMaterialSymbolForTopLeftIcon
                 text: Config.options.bar.topLeftIcon
-                iconSize: root.vertical ? 18 : 16
+                iconSize: Math.round((root.vertical ? 18 : 16) * root.contentScale)
                 fill: 1
                 color: root.phoneIntegrationActive
                     ? Appearance.colors.colErrorContainer
-                    : (GlobalStates.sidebarLeftOpen ? Appearance.colors.colPrimary : Appearance.colors.colTertiary)
+                    : (GlobalStates.sidebarLeftOpen ? palette.colBackgroundVariant : palette.colBackground)
 
                 // Negate rotation to keep the distro icon straight
                 rotation: -shapeContainer.rotation
@@ -149,14 +163,14 @@ Item {
                     bottomMargin: -1
                     rightMargin: -1
                 }
-                implicitWidth: 8
-                implicitHeight: 8
+                implicitWidth: Math.round(8 * root.contentScale)
+                implicitHeight: Math.round(8 * root.contentScale)
                 radius: Appearance.rounding.full
                 color: Appearance.colors.colError
-                border.width: 1.5
+                border.width: 1.5 * root.contentScale
                 border.color: root.phoneIntegrationActive
                     ? Appearance.colors.colOnErrorContainer
-                    : (GlobalStates.sidebarLeftOpen ? Appearance.colors.colOnPrimary : Appearance.colors.colOnTertiary)
+                    : (GlobalStates.sidebarLeftOpen ? palette.colOnBackgroundVariant : palette.colOnBackground)
 
                 Behavior on opacity {
                     animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(pingBadge)

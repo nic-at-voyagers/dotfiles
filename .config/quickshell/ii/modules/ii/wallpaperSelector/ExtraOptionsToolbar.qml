@@ -1,4 +1,5 @@
 import qs.services
+import qs.services.imageBrowsers
 import qs.modules.common
 import qs.modules.common.widgets
 import QtQuick
@@ -7,78 +8,33 @@ import QtQuick.Layouts
 
 Toolbar {
     id: extraOptions
-    z: 1
+    z: 20
+    padding: 6
+    spacing: 6
+    colBackground: Appearance.m3colors.m3surfaceContainerLow
 
     property string text: filterField.text
+    property alias searchField: filterField
+    signal closeRequested
 
-    IconToolbarButton {
-        implicitWidth: height
-        onClicked: {
-            Wallpapers.openFallbackPicker(wallpaperSelectorContent.useDarkMode);
-            GlobalStates.wallpaperSelectorOpen = false;
-        }
-        altAction: () => {
-            Wallpapers.openFallbackPicker(wallpaperSelectorContent.useDarkMode);
-            GlobalStates.wallpaperSelectorOpen = false;
-            Config.options.wallpaperSelector.useSystemFileDialog = true
-        }
-        text: "open_in_new"
-        StyledToolTip {
-            text: Translation.tr("Use the system file picker instead\nRight-click to make this the default behavior")
-        }
+    function focusSearch() {
+        filterField.forceActiveFocus();
+        filterField.cursorPosition = filterField.text.length;
     }
 
-    IconToolbarButton {
-        implicitWidth: height
-            onClicked: {
-                if (wallpaperSelectorContent.browserMode) {
-                    if (wallpaperSelectorContent.apiImages.length > 0) {
-                        const randomImg = wallpaperSelectorContent.apiImages[Math.floor(Math.random() * wallpaperSelectorContent.apiImages.length)];
-                        wallpaperSelectorContent.selectWallpaperPath(randomImg.actualPath || randomImg.filePath);
-                    }
-                } else if (wallpaperSelectorContent.favMode) {
-                    const favs = Persistent.states.wallpaper.favourites;
-                    if (favs.length > 0) {
-                        const randomPath = favs[Math.floor(Math.random() * favs.length)];
-                        wallpaperSelectorContent.selectWallpaperPath(randomPath);
-                    }
-                } else {
-                    Wallpapers.randomFromCurrentFolder();
-                }
-            }
-        text: "ifl"
-        StyledToolTip {
-            text: Translation.tr("Pick random from this folder")
-        }
+    function setSearchText(value) {
+        filterField.text = value;
+        filterField.cursorPosition = filterField.text.length;
     }
 
-    IconToolbarButton {
-        implicitWidth: height
-        onClicked: {
-            if (!toggled) wallpaperSelectorContent.updateColorCache();
-            colorFilterToolbar.visible = !colorFilterToolbar.visible
-            if (!colorFilterToolbar.visible) {
-                wallpaperSelectorContent.activeColorFilter = ""
-            }
-        }
-        toggled: colorFilterToolbar.visible
-        text: "palette"
-        StyledToolTip {
-            text: colorCacheProc.running ? Translation.tr("Updating color cache...") : Translation.tr("Filter by color")
-        }
-    }
-
-    IconToolbarButton {
-        implicitWidth: height
-            onClicked: wallpaperSelectorContent.useDarkMode = !wallpaperSelectorContent.useDarkMode
-            text: wallpaperSelectorContent.useDarkMode ? "dark_mode" : "light_mode"
-        StyledToolTip {
-            text: Translation.tr("Click to toggle light/dark mode\n(applied when wallpaper is chosen)")
-        }
+    function clearSearch() {
+        setSearchText("");
     }
 
     ToolbarTextField {
         id: filterField
+        implicitWidth: Appearance.sizes.wallpaperSelectorSearchWidth
+        colBackground: Appearance.colors.colLayer2
         placeholderText: {
             if (wallpaperSelectorContent.browserMode) return Translation.tr("Search API (e.g. nature, city)");
             return focus ? Translation.tr("Search wallpapers") : Translation.tr("Hit \"/\" to search")
@@ -98,15 +54,24 @@ Toolbar {
             }
         }
 
+        // The floating pill only owns the keyboard when it is on screen: the
+        // compact layout keeps this toolbar hidden and draws its own search in the
+        // address row, which would otherwise lose the focus to this invisible field.
+        Component.onCompleted: if (extraOptions.visible) extraOptions.focusSearch()
+
         onAccepted: {
             if (wallpaperSelectorContent.browserMode && text.trim().length > 0) {
                 const newTags = text.trim().split(/\s+/);
                 const allTags = [...newTags];
                 wallpaperSelectorContent.moreOptionsModelData = null
-                ExtensionServices.get("vynx-wallpaper-browser", "wallpaperBrowserService").clearResponses();
-                ExtensionServices.get("vynx-wallpaper-browser", "wallpaperBrowserService").makeRequest(allTags, 20, 1);
-                grid.currentIndex = 0;
+                WallpaperBrowser.clearResponses();
+                WallpaperBrowser.makeRequest(allTags, 20, 1);
+                wallpaperSelectorContent.view.currentIndex = 0;
                 text = "";
+            } else if (!wallpaperSelectorContent.browserMode && wallpaperSelectorContent.view.count > 0) {
+                // TextInput owns the focus while searching, so forward Enter
+                // explicitly to the same activation path used by the shell.
+                wallpaperSelectorContent.view.activateCurrent();
             }
         }
 
@@ -118,12 +83,12 @@ Toolbar {
             else if (text.length !== 0) {
                 // No filtering, just navigate grid
                 if (event.key === Qt.Key_Down) {
-                    grid.moveSelection(grid.columns);
+                    wallpaperSelectorContent.view.moveSelection(wallpaperSelectorContent.compact ? 1 : grid.columns);
                     event.accepted = true;
                     return;
                 }
                 if (event.key === Qt.Key_Up) {
-                    grid.moveSelection(-grid.columns);
+                    wallpaperSelectorContent.view.moveSelection(wallpaperSelectorContent.compact ? -1 : -grid.columns);
                     event.accepted = true;
                     return;
                 }
@@ -134,12 +99,20 @@ Toolbar {
 
     IconToolbarButton {
         implicitWidth: height
-        onClicked: {
-            GlobalStates.wallpaperSelectorOpen = false;
-        }
+        colBackground: Appearance.colors.colLayer2
+        colBackgroundHover: Appearance.colors.colLayer2Hover
+        colBackgroundActive: Appearance.colors.colLayer2Active
+        colBackgroundToggled: Appearance.colors.colPrimary
+        colBackgroundToggledHover: Appearance.colors.colPrimaryHover
+        colBackgroundToggledActive: Appearance.colors.colPrimaryActive
+        colText: Appearance.colors.colOnLayer2
+        colRipple: Appearance.colors.colLayer2Active
+        colRippleToggled: Appearance.colors.colPrimaryActive
+        downAction: () => extraOptions.closeRequested()
+        onClicked: extraOptions.closeRequested()
         text: "close"
         StyledToolTip {
             text: Translation.tr("Cancel wallpaper selection")
         }
-    }                 
+    }                        
 }

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
 import Quickshell
+import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.functions
@@ -17,6 +18,8 @@ Rectangle {
     anchors.fill: parent
 
     readonly property var activePlayer: MprisController.activePlayer
+    readonly property string artUrl: MprisController.activeTrack?.artUrl || ""
+    readonly property string artSource: CoverArt.source(root.artUrl)
 
     Column {
         anchors {
@@ -97,7 +100,7 @@ Rectangle {
             id: artImage
             Layout.preferredWidth: 58
             Layout.preferredHeight: trackInfo.implicitHeight
-            source: MprisController.activeTrack?.artUrl || ""
+            source: root.artSource
             fillMode: Image.PreserveAspectFit
 
             layer.enabled: true

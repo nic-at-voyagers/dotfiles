@@ -14,9 +14,8 @@ Scope {
 
     readonly property bool notifIsLeft: (Config.options.notifications.position ?? "top_right").endsWith("left")
     readonly property bool notifIsRight: (Config.options.notifications.position ?? "top_right").endsWith("right")
-    readonly property bool sidebarOccludesPopup:
-        (root.notifIsLeft && GlobalStates.effectiveLeftOpen)
-        || (root.notifIsRight && GlobalStates.effectiveRightOpen)
+    readonly property bool popupOnLeftSide: Config.options.bar.vertical ? !Config.options.bar.bottom : root.notifIsLeft
+    readonly property bool popupOnRightSide: Config.options.bar.vertical ? Config.options.bar.bottom : root.notifIsRight
 
     // Native Process avoids qs ipc call round-trip from external shell
     Process {
@@ -68,7 +67,9 @@ Scope {
 
     LazyLoader {
         id: popupLoader
-        active: GlobalStates.colorPickerPopupOpen
+        // The island draws the picked colour itself when it owns it; see
+        // IslandPolicy.ownsColorPicker.
+        active: GlobalStates.colorPickerPopupOpen && !GlobalStates.islandOwnsColorPicker
             && Config.options.bar.tooltips.enablePopups
             && Config.options.bar.tooltips.enableColorPickerPopup
 
@@ -78,8 +79,16 @@ Scope {
             visible: Quickshell.screens.length > 0
                 && Config.options.bar.tooltips.enablePopups
                 && Config.options.bar.tooltips.enableColorPickerPopup
-                && !root.sidebarOccludesPopup
             screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0] ?? null
+
+            readonly property real sidebarPush: {
+                const screenName = popupWindow.screen?.name ?? "";
+                if (root.popupOnLeftSide && screenName === GlobalStates.effectiveLeftMonitor)
+                    return GlobalStates.animatedLeftSidebarWidth;
+                if (root.popupOnRightSide && screenName === GlobalStates.effectiveRightMonitor)
+                    return GlobalStates.animatedRightSidebarWidth;
+                return 0;
+            }
 
             WlrLayershell.namespace: "quickshell:colorPickerPopup"
             WlrLayershell.layer: WlrLayer.Overlay
@@ -87,49 +96,51 @@ Scope {
             exclusiveZone: 0
 
             anchors {
-                top: Config.options.bar.vertical || (!Config.options.bar.vertical && !Config.options.bar.bottom)
-                bottom: !Config.options.bar.vertical && Config.options.bar.bottom
-                left: Config.options.bar.vertical ? (Config.options.bar.bottom ? false : true) : root.notifIsRight
-                right: Config.options.bar.vertical ? (Config.options.bar.bottom ? true : false) : root.notifIsLeft
+                top: BarPlacement.vertical || (!BarPlacement.vertical && !BarPlacement.bottom)
+                bottom: !BarPlacement.vertical && BarPlacement.bottom
+                left: BarPlacement.vertical ? (BarPlacement.bottom ? false : true) : root.notifIsRight
+                right: BarPlacement.vertical ? (BarPlacement.bottom ? true : false) : root.notifIsLeft
             }
 
             readonly property int frameThickness: Config.options.appearance.fakeScreenRounding === 3 ? Config.options.appearance.wrappedFrameThickness : 0
-            readonly property int topFrameThickness: (Config.options.bar.vertical || Config.options.bar.bottom) ? frameThickness : 0
-            readonly property int bottomFrameThickness: (Config.options.bar.vertical || !Config.options.bar.bottom) ? frameThickness : 0
-            readonly property int leftFrameThickness: (!Config.options.bar.vertical || Config.options.bar.bottom) ? frameThickness : 0
-            readonly property int rightFrameThickness: (!Config.options.bar.vertical || !Config.options.bar.bottom) ? frameThickness : 0
-            readonly property int barGaps: (Config.options.bar.cornerStyle !== 0) ? Appearance.sizes.hyprlandGapsOut : 0
+            readonly property int topFrameThickness: (BarPlacement.vertical || BarPlacement.bottom) ? frameThickness : 0
+            readonly property int bottomFrameThickness: (BarPlacement.vertical || !BarPlacement.bottom) ? frameThickness : 0
+            readonly property int leftFrameThickness: (!BarPlacement.vertical || BarPlacement.bottom) ? frameThickness : 0
+            readonly property int rightFrameThickness: (!BarPlacement.vertical || !BarPlacement.bottom) ? frameThickness : 0
+            readonly property int barGaps: (BarInteraction.cornerStyle !== 0) ? Appearance.sizes.hyprlandGapsOut : 0
+            readonly property real liveBarHeight: GlobalStates.horizontalBarVisibleHeightFor(popupWindow.screen?.name ?? "")
+            readonly property real liveVerticalBarWidth: GlobalStates.verticalBarVisibleWidthFor(popupWindow.screen?.name ?? "")
 
             margins {
                 top: {
-                    if (Config.options.bar.vertical) {
+                    if (BarPlacement.vertical) {
                         return topFrameThickness;
                     }
-                    return Config.options.bar.bottom ? 0 : Appearance.sizes.barHeight + topFrameThickness;
+                    return BarPlacement.bottom ? 0 : popupWindow.liveBarHeight + topFrameThickness;
                 }
                 bottom: {
-                    if (Config.options.bar.vertical) {
+                    if (BarPlacement.vertical) {
                         return bottomFrameThickness;
                     }
-                    return Config.options.bar.bottom ? Appearance.sizes.barHeight + bottomFrameThickness : 0;
+                    return BarPlacement.bottom ? popupWindow.liveBarHeight + bottomFrameThickness : 0;
                 }
                 left: {
-                    if (Config.options.bar.vertical) {
-                        return Config.options.bar.bottom ? leftFrameThickness : Appearance.sizes.verticalBarWindowWidth + leftFrameThickness;
+                    if (BarPlacement.vertical) {
+                        return (BarPlacement.bottom ? leftFrameThickness : popupWindow.liveVerticalBarWidth + leftFrameThickness) + popupWindow.sidebarPush;
                     }
                     if (root.notifIsRight) {
-                        return barGaps + 4 + leftFrameThickness;
+                        return barGaps + 4 + leftFrameThickness + popupWindow.sidebarPush;
                     }
-                    return leftFrameThickness;
+                    return leftFrameThickness + popupWindow.sidebarPush;
                 }
                 right: {
-                    if (Config.options.bar.vertical) {
-                        return Config.options.bar.bottom ? Appearance.sizes.verticalBarWindowWidth + rightFrameThickness : rightFrameThickness;
+                    if (BarPlacement.vertical) {
+                        return (BarPlacement.bottom ? popupWindow.liveVerticalBarWidth + rightFrameThickness : rightFrameThickness) + popupWindow.sidebarPush;
                     }
                     if (root.notifIsLeft) {
-                        return barGaps + 4 + rightFrameThickness;
+                        return barGaps + 4 + rightFrameThickness + popupWindow.sidebarPush;
                     }
-                    return rightFrameThickness;
+                    return rightFrameThickness + popupWindow.sidebarPush;
                 }
             }
 

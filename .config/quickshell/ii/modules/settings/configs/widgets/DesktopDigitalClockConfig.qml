@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.settings.configs.widgets
 
 ContentPage {
     id: root
@@ -123,6 +124,20 @@ ContentPage {
                 }
             }
 
+            ConfigSlider {
+                buttonIcon: "swap_vert"
+                text: Translation.tr("Line spacing")
+                enabled: Config.options.background.widgets.clock_digital.vertical
+                usePercentTooltip: false
+                value: Config.options.background.widgets.clock_digital.lineSpacing
+                from: -100
+                to: 200
+                stepSize: 1
+                onValueChanged: {
+                    Config.options.background.widgets.clock_digital.lineSpacing = value;
+                }
+            }
+
             Item { Layout.preferredHeight: 8 }
 
             ContentSubsectionLabel {
@@ -204,17 +219,8 @@ ContentPage {
 
             Item { Layout.preferredHeight: 8 }
 
-            ContentSubsectionLabel {
-                text: Translation.tr("Visual Options")
-            }
-
-            ConfigSwitch {
-                buttonIcon: "wb_sunny"
-                text: Translation.tr("Enable Shadows")
-                checked: Config.options.background.widgets.enableShadows ?? true
-                onCheckedChanged: {
-                    Config.options.background.widgets.enableShadows = checked;
-                }
+            DesktopWidgetVisualOptions {
+                Layout.fillWidth: true
             }
         }
     }

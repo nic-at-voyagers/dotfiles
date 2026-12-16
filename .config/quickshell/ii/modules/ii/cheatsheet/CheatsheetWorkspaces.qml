@@ -4,11 +4,13 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
 import QtQuick.Controls
+import Qt5Compat.GraphicalEffects
 import Quickshell
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import qs.services
+import qs.services.desktopTools
 import "workspaces"
 
 /**
@@ -107,13 +109,15 @@ Item {
         }
     }
 
-
-
     // ── focus ─────────────────────────────────────────────────────────────────
     onFocusChanged: if (focus)
-        searchField.forceActiveFocus()
+        searchBar.forceActiveFocus()
     onVisibleChanged: if (visible)
-        searchField.forceActiveFocus()
+        searchBar.forceActiveFocus()
+
+    // Injected by Cheatsheet.qml so the search field can hand focus to
+    // cheatsheetBackground when Ctrl is held (enabling Ctrl+N tab switching).
+    property Item keyNavTarget: null
 
     Item {
         id: inboxContent
@@ -169,7 +173,8 @@ Item {
                     implicitHeight: 40
                 }
 
-                StyledFlickable {
+                Item {
+                    id: cardsViewport
                     anchors {
                         fill: parent
                         leftMargin: 16
@@ -177,6 +182,34 @@ Item {
                         topMargin: 16
                         bottomMargin: 70
                     }
+                    layer.enabled: visible && (Appearance.rounding.normal > 0 || edgeFade.overflowing)
+                    layer.effect: OpacityMask {
+                        maskSource: Rectangle {
+                            id: cardsMask
+                            width: cardsViewport.width
+                            height: cardsViewport.height
+                            radius: Appearance.rounding.normal
+                            readonly property real fadeFraction: Math.min(0.5, edgeFade.fadeSize / Math.max(1, height))
+                            property real topAlpha: edgeFade.overflowing && edgeFade.startGap > edgeFade.edgeTolerance ? 0 : 1
+                            property real bottomAlpha: edgeFade.overflowing && edgeFade.endGap > edgeFade.edgeTolerance ? 0 : 1
+                            Behavior on topAlpha {
+                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                            }
+                            Behavior on bottomAlpha {
+                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                            }
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: Qt.rgba(1, 1, 1, cardsMask.topAlpha) }
+                                GradientStop { position: cardsMask.fadeFraction; color: "white" }
+                                GradientStop { position: 1 - cardsMask.fadeFraction; color: "white" }
+                                GradientStop { position: 1; color: Qt.rgba(1, 1, 1, cardsMask.bottomAlpha) }
+                            }
+                        }
+                    }
+
+                StyledFlickable {
+                    id: profileFlickable
+                    anchors.fill: parent
                     contentHeight: gridArea.implicitHeight
                     clip: true
                     onContentYChanged: {
@@ -252,9 +285,10 @@ Item {
                             delegate: ProfileCard {
                                 id: card
 
-                                 hasMatches: {
+                                hasMatches: {
                                     let q = root.filter.toLowerCase().trim();
-                                    if (!q) return true;
+                                    if (!q)
+                                        return true;
                                     let nameMatch = (card.name || "").toLowerCase().includes(q);
                                     let descMatch = (card.description || "").toLowerCase().includes(q);
                                     return nameMatch || descMatch;
@@ -329,6 +363,14 @@ Item {
                         }
                     }
                 }
+                    ScrollEdgeFade {
+                        id: edgeFade
+                        target: profileFlickable
+                        blurEdges: true
+                        fadeSize: Math.round(Appearance.font.pixelSize.huge * 1.8)
+                        color: "transparent"
+                    }
+                }
 
                 // binary missing empty state with copyable command
                 ColumnLayout {
@@ -355,7 +397,7 @@ Item {
 
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: "Backend Not Compiled"
+                        text: "Backend Not Installed"
                         font {
                             family: Appearance.font.family.title
                             pixelSize: Appearance.font.pixelSize.larger
@@ -368,7 +410,7 @@ Item {
                     StyledText {
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignHCenter
-                        text: "The workspace manager binary is missing. Please compile it from source to enable workspace profiles:"
+                        text: "The workspace manager binary is missing. Install it to enable workspace profiles:"
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.m3colors.m3outline
                         horizontalAlignment: Text.AlignHCenter
@@ -382,8 +424,6 @@ Item {
                         implicitHeight: 80
                         radius: Appearance.rounding.normal
                         color: Appearance.colors.colLayer2
-                        border.width: 1
-                        border.color: Appearance.colors.colOutline
 
                         RowLayout {
                             anchors.fill: parent
@@ -397,7 +437,7 @@ Item {
                                 Layout.fillWidth: true
                                 // Derived rather than written out: the config directory
                                 // is named by $qsConfig and is not always `ii`.
-                                text: `cd ${Directories.scriptPath.replace(FileUtils.trimFileProtocol(Directories.home), "~")}/hyprland/workspace_profile_manager_src && cargo build --release && cp target/release/workspace_profile_manager ../`
+                                text: `${Directories.rustHelpersScriptPath.replace(FileUtils.trimFileProtocol(Directories.home), "~")} install workspace_profile_manager`
                                 font {
                                     family: Appearance.font.family.monospace
                                     pixelSize: Appearance.font.pixelSize.smaller
@@ -452,140 +492,26 @@ Item {
             }
         }
 
-        // ── bottom floating toolbar (New snapshot + Search) ──────────────────
-        // 1. Centered Search/Filter Toolbar
-        Toolbar {
-            id: searchBarToolbar
+        // Floating search pill shared with the other cheatsheet pages. The
+        // New-snapshot FAB sits left of it at the same height.
+        FloatingSearchBar {
+            id: searchBar
             z: 5
-            enableShadow: false
-            colBackground: Appearance.colors.colSecondaryContainer
-            anchors {
-                horizontalCenter: parent.horizontalCenter
-                bottom: parent.bottom
-                bottomMargin: 8
-            }
+            tabActive: root.isTabActive
+            blurSourceItem: gridArea.parent
+            keyNavTarget: root.keyNavTarget
+            placeholderText: qsTr("Search profiles")
+            fabIcon: "add_a_photo"
+            fabText: qsTr("New snapshot")
+            onFabClicked: workspaceProfileForm.openForAdd()
+            fabTooltip: qsTr("Ctrl + N")
+            placeholderTooltip: qsTr("Search profiles")
+            onTextChanged: root.filter = text
+            onAccepted: root.filter = text
 
-            transform: Translate {
-                id: searchBarTrans
-                y: root.isTabActive ? 0 : 35
-            }
-            opacity: root.isTabActive ? 1.0 : 0.0
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: 250
-                    easing.type: Easing.OutCubic
-                }
-            }
-            Behavior on transform {
-                NumberAnimation {
-                    duration: 350
-                    easing.type: Easing.OutBack
-                    easing.overshoot: 1.3
-                }
-            }
-
-            ToolbarTextField {
-                id: searchField
-                placeholderText: focus ? qsTr("Search profiles") : qsTr("Hit \"/\" to search")
-                clip: true
-                font.pixelSize: Appearance.font.pixelSize.small
-                onTextChanged: root.filter = text
-
-                Component.onCompleted: forceActiveFocus()
-            }
-
-            IconToolbarButton {
-                implicitWidth: height
-                onClicked: {
-                    searchField.text = "";
-                    root.filter = "";
-                }
-                text: "close"
-                StyledToolTip {
-                    text: qsTr("Clear filter")
-                }
-            }
         }
 
-        // 2. New snapshot button container to render the button
-        Item {
-            id: newSnapshotBtnContainer
-            z: 5
-            width: newSnapshotBtn.width
-            height: 56
-            anchors {
-                right: searchBarToolbar.left
-                rightMargin: 12
-                verticalCenter: searchBarToolbar.verticalCenter
-            }
-
-            RippleButtonWithIcon {
-                id: newSnapshotBtn
-                anchors.centerIn: parent
-                materialIcon: "add_a_photo"
-                materialIconFill: true
-                mainText: qsTr("New snapshot")
-                colText: Appearance.colors.colOnPrimaryContainer
-                colBackground: Appearance.colors.colPrimaryContainer
-                colBackgroundHover: Qt.lighter(Appearance.colors.colPrimaryContainer, 1.08)
-                buttonRadius: Appearance.rounding.small
-                buttonRadiusPressed: Appearance.rounding.full
-                implicitHeight: 56
-                leftPadding: 0
-                rightPadding: 0
-
-                readonly property real dw: width - 56
-                width: hovered ? (24 + 8 + textLoader.implicitWidth + 32) : 56
-
-                Behavior on width {
-                    animation: Appearance.animation.elementMoveSmall.numberAnimation.createObject(this)
-                }
-
-                contentItem: Item {
-                    id: buttonContent
-                    clip: true
-
-                    Row {
-                        id: contentRow
-                        anchors.centerIn: parent
-                        spacing: Math.min(8, newSnapshotBtn.dw)
-
-                        MaterialSymbol {
-                            text: newSnapshotBtn.materialIcon
-                            iconSize: Appearance.font.pixelSize.larger
-                            color: newSnapshotBtn.colText
-                            fill: newSnapshotBtn.materialIconFill ? 1 : 0
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-
-                        StyledText {
-                            id: textLoader
-                            text: newSnapshotBtn.mainText
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            color: newSnapshotBtn.colText
-                            anchors.verticalCenter: parent.verticalCenter
-
-                            width: Math.max(0, newSnapshotBtn.dw - contentRow.spacing)
-                            clip: true
-                            opacity: newSnapshotBtn.hovered ? 1 : 0
-
-                            Behavior on opacity {
-                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                            }
-                        }
-                    }
-                }
-
-                StyledToolTip {
-                    text: qsTr("Ctrl + N")
-                }
-
-                onClicked: workspaceProfileForm.openForAdd()
-            }
-        }
-
-        // 3. Snapshot feedback badge
+        // Snapshot feedback badge (left of the FAB)
         Rectangle {
             id: feedbackBadge
             z: 5
@@ -595,9 +521,9 @@ Item {
             implicitWidth: fbRow.implicitWidth + 16
             implicitHeight: 56
             anchors {
-                right: newSnapshotBtnContainer.left
+                right: searchBar.left
                 rightMargin: 12
-                verticalCenter: searchBarToolbar.verticalCenter
+                verticalCenter: searchBar.verticalCenter
             }
 
             RowLayout {
@@ -619,11 +545,13 @@ Item {
         }
     }
 
-    WorkspaceProfileForm {
+    // Deferred: the ~1.3k-line form builds on first openForAdd/openForEdit
+    // instead of on every switch to this tab (the tab is rebuilt each switch
+    // because the cheatsheet keeps only the last tab). This was the stutter.
+    DeferredWorkspaceProfileForm {
         id: workspaceProfileForm
         anchors.fill: parent
         z: 10
-        visible: isOpen || isAnimating
     }
 
     // ── keyboard shortcuts ───────────────────────────────────────────────────
@@ -754,7 +682,7 @@ Item {
     Shortcut {
         enabled: root.isCurrentTab && cheatsheetRoot.visible && !workspaceProfileForm.isOpen
         sequence: "/"
-        onActivated: searchField.forceActiveFocus()
+        onActivated: searchBar.forceActiveFocus()
     }
 
     Shortcut {
@@ -775,13 +703,13 @@ Item {
                 workspaceProfileForm.startClose();
             } else if (root.filter !== "") {
                 root.filter = "";
-                searchField.forceActiveFocus();
+                searchBar.forceActiveFocus();
             } else {
                 let win = root.Window.window;
                 if (win && typeof win.hide === "function") {
                     win.hide();
                 } else {
-                    GlobalStates.cheatsheetOpen = false;
+                    GlobalStates.closeCheatsheet();
                 }
             }
         }

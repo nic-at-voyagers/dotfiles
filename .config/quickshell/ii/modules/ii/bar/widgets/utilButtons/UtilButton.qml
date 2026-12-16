@@ -23,25 +23,22 @@ Item {
     readonly property int animDuration: Math.round(120 * Appearance.animMultiplier)
 
     Behavior on implicitWidth {
-        NumberAnimation {
-            duration: root.animDuration
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: [0.34, 0.80, 0.34, 1.00, 1, 1]
-        }
+        animation: Appearance.animation.barResize.numberAnimation.createObject(this)
     }
 
     Behavior on implicitHeight {
-        NumberAnimation {
-            duration: root.animDuration
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: [0.34, 0.80, 0.34, 1.00, 1, 1]
-        }
+        animation: Appearance.animation.barResize.numberAnimation.createObject(this)
+    }
+
+    BarWidgetPalette {
+        id: widgetPalette
+        colorMode: Config.options.bar.utilButtons.colorMode
     }
 
     Rectangle {
         anchors.fill: parent
         radius: Appearance.rounding.full
-        color: root.hovered ? Appearance.colors.colPrimary : ColorUtils.transparentize(Appearance.colors.colOnPrimaryContainer, 0.88)
+        color: root.hovered ? widgetPalette.colBackgroundVariant : ColorUtils.transparentize(widgetPalette.colOnBackground, 0.88)
 
         Behavior on color {
             ColorAnimation { duration: root.animDuration }
@@ -54,7 +51,7 @@ Item {
             id: symbol
             anchors.centerIn: parent
             iconSize: Appearance.font.pixelSize.large
-            color: root.hovered ? Appearance.colors.colOnPrimary : Appearance.colors.colOnPrimaryContainer
+            color: root.hovered ? widgetPalette.colOnBackgroundVariant : widgetPalette.colOnBackground
 
             Behavior on color {
                 ColorAnimation { duration: root.animDuration }

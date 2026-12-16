@@ -12,13 +12,50 @@ import qs.modules.ii.bar as Bar
 
 MouseArea {
     id: root
-    property bool borderless: Config.options.bar.borderless
     readonly property MprisPlayer activePlayer: MprisController.activePlayer
     readonly property string cleanedTitle: StringUtils.cleanMusicTitle(activePlayer?.trackTitle) || Translation.tr("No media")
+    readonly property bool hasTrack: (activePlayer?.trackTitle ?? "").length > 0
+
+    visible: hasTrack
+
+    onHasTrackChanged: {
+        if (typeof rootItem !== "undefined") {
+            rootItem.toggleVisible(hasTrack);
+        }
+    }
+
+    function updatePopupRect() {
+        if (root.visible && root.width > 0 && root.height > 0) {
+            var globalPos = root.mapToItem(null, 0, 0);
+            GlobalStates.mediaPopupRect = Qt.rect(globalPos.x, globalPos.y, root.width, root.height);
+        }
+    }
+
+    onVisibleChanged: if (visible) Qt.callLater(updatePopupRect)
+    onWidthChanged: if (visible) Qt.callLater(updatePopupRect)
+    onHeightChanged: if (visible) Qt.callLater(updatePopupRect)
+    onXChanged: if (visible) Qt.callLater(updatePopupRect)
+    onYChanged: if (visible) Qt.callLater(updatePopupRect)
+
+    Connections {
+        target: GlobalStates
+        function onMediaControlsOpenChanged() {
+            if (GlobalStates.mediaControlsOpen && root.visible) {
+                root.updatePopupRect();
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        if (typeof rootItem !== "undefined") {
+            rootItem.toggleVisible(hasTrack);
+        }
+        Qt.callLater(updatePopupRect);
+    }
 
     Layout.fillHeight: true
-    implicitHeight: mediaCircProg.implicitHeight
-    implicitWidth: Appearance.sizes.verticalBarWidth
+    implicitHeight: hasTrack ? (mediaCircProg.implicitHeight + 10) : 0
+    implicitWidth: hasTrack ? Appearance.sizes.verticalBarWidth : 0
 
     Timer {
         running: activePlayer?.playbackState == MprisPlaybackState.Playing
@@ -27,8 +64,20 @@ MouseArea {
         onTriggered: activePlayer.positionChanged()
     }
 
+    cursorShape: Qt.PointingHandCursor
     acceptedButtons: Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton | Qt.RightButton | Qt.LeftButton
-    hoverEnabled: !Config.options.bar.tooltips.clickToShow
+    hoverEnabled: !BarInteraction.clickToShow
+    onEntered: {
+        GlobalStates.setMediaWidgetHovered(true);
+        if (hoverEnabled) {
+            var globalPos = root.mapToItem(null, 0, 0);
+            GlobalStates.mediaPopupRect = Qt.rect(globalPos.x, globalPos.y, root.width, root.height);
+            GlobalStates.mediaControlsOpen = true;
+        }
+    }
+    onExited: {
+        GlobalStates.setMediaWidgetHovered(false);
+    }
     onPressed: (event) => {
         if (event.button === Qt.MiddleButton) {
             activePlayer.togglePlaying();
@@ -37,8 +86,21 @@ MouseArea {
         } else if (event.button === Qt.ForwardButton || event.button === Qt.RightButton) {
             activePlayer.next();
         } else if (event.button === Qt.LeftButton) {
-            GlobalStates.mediaControlsOpen = !GlobalStates.mediaControlsOpen
+            if (!hoverEnabled) {
+                var globalPos = root.mapToItem(null, 0, 0);
+                GlobalStates.mediaPopupRect = Qt.rect(globalPos.x, globalPos.y, root.width, root.height);
+                GlobalStates.mediaControlsOpen = !GlobalStates.mediaControlsOpen;
+            }
         }
+    }
+    onWheel: event => {
+        if (!Config.options.bar.mediaPlayer.enableVolumeScroll)
+            return;
+        if (event.angleDelta.y > 0)
+            MprisController.incrementVolume();
+        else if (event.angleDelta.y < 0)
+            MprisController.decrementVolume();
+        event.accepted = true;
     }
 
     ClippedFilledCircularProgress {
@@ -47,7 +109,7 @@ MouseArea {
         implicitSize: 20
 
         lineWidth: Appearance.rounding.unsharpen
-        value: activePlayer?.position / activePlayer?.length
+        value: MprisController.trackProgressOf(activePlayer)
         colPrimary: Appearance.colors.colOnSecondaryContainer
         enableAnimation: false
 
@@ -65,25 +127,4 @@ MouseArea {
             }
         }
     }
-
-    Bar.StyledPopup {
-        hoverTarget: root
-        active: GlobalStates.mediaControlsOpen ? false : root.containsMouse
-
-        Column {
-            anchors.centerIn: parent
-            spacing: 4
-
-            Bar.StyledPopupHeaderRow {
-                icon: "music_note"
-                label: Translation.tr("Media")
-            }
-
-            StyledText {
-                color: Appearance.colors.colOnSurfaceVariant
-                text: `${cleanedTitle}${activePlayer?.trackArtist ? '\n' + activePlayer.trackArtist : ''}`
-            }
-        }
-    }
-
 }

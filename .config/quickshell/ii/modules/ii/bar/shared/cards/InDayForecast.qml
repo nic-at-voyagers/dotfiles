@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.widgets.cards
 
 SectionCard {
     id: inDayForecastCard
@@ -49,12 +50,9 @@ SectionCard {
         flickableDirection: Flickable.HorizontalFlick
         visible: !root.forecastLoading && root.forecastData.length > 0
 
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: (event) => {
-                let delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x;
-                flickable.contentX = Math.max(0, Math.min(flickable.contentWidth - flickable.width, flickable.contentX - delta));
-            }
+        TouchpadScrollHandler {
+            flickable: flickable
+            orientation: Qt.Horizontal
         }
 
         RowLayout {

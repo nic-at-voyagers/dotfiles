@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import qs
 import qs.services
+import qs.services.imageBrowsers
 import qs.modules.common
 import qs.modules.common.widgets
 
@@ -12,8 +13,13 @@ RippleButton {
     property bool showPing: false
 
     property real buttonPadding: 5
-    implicitWidth: 42
-    implicitHeight: 34
+    // Fixed 42x34 before: this one did not follow the bar even on the outside, so a
+    // touch-first bar left it stranded at desktop size in the middle of taller neighbours.
+    // No vertical variant of this one: it is only ever placed in a horizontal bar.
+    readonly property real contentScale: Appearance.sizes.barContentScale
+
+    implicitWidth: Math.round(42 * leftSidebarButton.contentScale)
+    implicitHeight: Math.round(34 * leftSidebarButton.contentScale)
 
     property real startRadius: Appearance.rounding.full
     property real endRadius: Appearance.rounding.full
@@ -35,7 +41,9 @@ RippleButton {
     }
 
     Connections {
-        target: Ai
+        // Ternary gate: when the policy is off, the singleton is never evaluated
+        // (and therefore never instantiated) by this widget.
+        target: Number(Config.options?.policies?.ai ?? 1) !== 0 ? AiResponseBus : null
         function onResponseFinished() {
             if (GlobalStates.sidebarLeftOpen)
                 return;
@@ -44,7 +52,7 @@ RippleButton {
     }
 
     Connections {
-        target: Booru
+        target: PanelSchedule.afterFirstPaint && Config.options.policies.weeb !== 0 ? Booru : null
         function onResponseFinished() {
             if (GlobalStates.sidebarLeftOpen)
                 return;
@@ -62,6 +70,10 @@ RippleButton {
     CustomIcon {
         id: distroIcon
         anchors.centerIn: parent
+        // The Material symbol below is the alternative to this icon, not an
+        // addition to it: without this guard both were drawn on top of each
+        // other whenever the option was on.
+        visible: !Config.options.bar.useMaterialSymbolForTopLeftIcon
         width: 16
         height: 16
         source: {
@@ -83,8 +95,8 @@ RippleButton {
                 bottomMargin: -2
                 rightMargin: -2
             }
-            implicitWidth: 8
-            implicitHeight: 8
+            implicitWidth: Math.round(8 * leftSidebarButton.contentScale)
+            implicitHeight: Math.round(8 * leftSidebarButton.contentScale)
             radius: Appearance.rounding.full
             color: Appearance.colors.colTertiary
 
@@ -99,7 +111,7 @@ RippleButton {
         anchors.centerIn: parent
         visible: Config.options.bar.useMaterialSymbolForTopLeftIcon
         text: Config.options.bar.topLeftIcon
-        iconSize: 16
+        iconSize: Math.round(16 * leftSidebarButton.contentScale)
         fill: 1
         color: leftSidebarButton.toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer0
 
@@ -112,8 +124,8 @@ RippleButton {
                 bottomMargin: -2
                 rightMargin: -2
             }
-            implicitWidth: 8
-            implicitHeight: 8
+            implicitWidth: Math.round(8 * leftSidebarButton.contentScale)
+            implicitHeight: Math.round(8 * leftSidebarButton.contentScale)
             radius: Appearance.rounding.full
             color: Appearance.colors.colTertiary
 

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import QtQuick.Effects
 import Qt5Compat.GraphicalEffects
 import qs
@@ -25,11 +26,70 @@ AbstractBackgroundWidget {
         visible: Config.options.background.widgets.enableShadows ?? true
     }
 
+    readonly property string cleanSource: {
+        let entry = Config.options.background.widgets[root.configEntryName];
+        let path = root.instanceImagePath !== undefined ? root.instanceImagePath
+            : ((entry && entry.imagePath && entry.imagePath !== "") ? entry.imagePath : Config.options.background.widgets.photo.imagePath);
+        if (!path || path === "") return "";
+        const qIdx = path.indexOf("?");
+        if (qIdx !== -1) path = path.substring(0, qIdx);
+        return path.startsWith("file://") ? path : ("file://" + path);
+    }
+
+    readonly property bool isAnimated: {
+        const lower = root.cleanSource.toLowerCase();
+        return lower.includes(".gif") || lower.includes(".webp");
+    }
+
+    readonly property bool shouldPlay: {
+        return root.visible && root.opacity > 0 && root.isAnimated
+            && !GlobalStates.screenLocked
+            && !GlobalStates.activeWorkspaceHasWindows;
+    }
+
+    // The photo is minified straight down to the widget box by the GPU's 2x2 tap,
+    // which aliases badly past ~2x. Cap the decode so the JPEG decoder does that
+    // downscale properly instead, and the texture arrives at the size it is shown.
+    // The window's DPR churns while the window is set up (2 -> 1.5 -> 1) and every
+    // change re-decodes the file, so keep its high-water mark. The box itself still
+    // follows the widget: latching that too would leave an oversized texture to
+    // undersample again after scaling down.
+    readonly property real windowDpr: Math.max(1, (QsWindow.window as QsWindow)?.devicePixelRatio ?? 1)
+    property real dprLatched: 1
+    function updateDpr() {
+        if (root.windowDpr > root.dprLatched) root.dprLatched = root.windowDpr;
+    }
+
+    // Quantised so small box changes don't re-decode, and frozen outright while
+    // the resize grip runs: this widget resizes through the widgetSize path,
+    // which rewrites its layout box on every 5% step, and a decode per step
+    // drops the picture back to its placeholder mid-drag. It rides the gesture
+    // at the resolution it already had and is re-decoded once, on release.
+    readonly property real decodeScale: root.dprLatched * root.renderScale
+    property int decodeWidth: 0
+    property int decodeHeight: 0
+    function updateDecodeBox() {
+        if (root._resizeActive || root.width <= 0 || root.height <= 0) return;
+        root.decodeWidth = Math.ceil(root.width * root.decodeScale / 64) * 64;
+        root.decodeHeight = Math.ceil(root.height * root.decodeScale / 64) * 64;
+    }
+
+    // The window is not attached yet at completion, so latch the DPR on both.
+    onWindowDprChanged: root.updateDpr()
+    onDecodeScaleChanged: root.updateDecodeBox()
+    onWidthChanged: root.updateDecodeBox()
+    onHeightChanged: root.updateDecodeBox()
+    on_ResizeActiveChanged: root.updateDecodeBox()
+    Component.onCompleted: {
+        root.updateDpr();
+        root.updateDecodeBox();
+    }
+
     Rectangle {
         id: mainCard
         anchors.fill: parent
         radius: Appearance.rounding.windowRounding
-        color: WidgetColorScheme.cardBgColor
+        color: WidgetColorScheme.tintBackground(WidgetColorScheme.cardBgColor)
 
         Item {
             id: innerContent
@@ -37,39 +97,59 @@ AbstractBackgroundWidget {
             anchors.margins: 4
 
             Rectangle {
-                id: maskShape
-                anchors.fill: parent
-                radius: Appearance.rounding.windowRounding - 4
-                visible: false
-            }
-
-            Rectangle {
                 id: fallbackBg
                 anchors.fill: parent
-                radius: maskShape.radius
-                color: WidgetColorScheme.innerShapeColor
+                radius: Appearance.rounding.windowRounding - 4
+                color: WidgetColorScheme.tintBackground(WidgetColorScheme.innerShapeColor)
             }
 
+            // Static Image loader (hardware-accelerated, zero QMovie overhead)
             Image {
+                id: staticImg
+                anchors.fill: parent
+                source: (root.decodeWidth <= 0 || root.isAnimated) ? "" : root.cleanSource
+                sourceSize: Qt.size(root.decodeWidth, root.decodeHeight)
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                // Hold the frame already on screen across a re-decode instead of
+                // falling back to the placeholder for the frames it takes.
+                retainWhileLoading: true
+                property bool everLoaded: false
+                onStatusChanged: if (status === Image.Ready) staticImg.everLoaded = true
+                visible: !root.isAnimated && (status === Image.Ready || staticImg.everLoaded)
+
+                layer.enabled: true
+                layer.smooth: true
+                layer.effect: OpacityMask {
+                    maskSource: Rectangle {
+                        width: staticImg.width
+                        height: staticImg.height
+                        radius: Appearance.rounding.windowRounding - 4
+                    }
+                }
+            }
+
+            // Animated GIF loader (only active when isAnimated is true)
+            AnimatedImage {
                 id: photoImage
                 anchors.fill: parent
-                source: {
-                    let entry = Config.options.background.widgets[root.configEntryName];
-                    let path = (entry && entry.imagePath && entry.imagePath !== "") ? entry.imagePath : Config.options.background.widgets.photo.imagePath;
-                    if (!path || path === "") return "";
-                    return path.startsWith("file://") ? path : ("file://" + path);
-                }
+                source: root.isAnimated ? root.cleanSource : ""
                 fillMode: Image.PreserveAspectCrop
-                visible: false
-            }
+                playing: root.shouldPlay
+                paused: !root.shouldPlay
+                asynchronous: true
+                cache: false
+                visible: root.isAnimated && status === Image.Ready
 
-            // Crisp clear image layer
-            OpacityMask {
-                id: maskedImage
-                anchors.fill: parent
-                source: photoImage
-                maskSource: maskShape
-                visible: photoImage.status === Image.Ready
+                layer.enabled: true
+                layer.smooth: true
+                layer.effect: OpacityMask {
+                    maskSource: Rectangle {
+                        width: photoImage.width
+                        height: photoImage.height
+                        radius: Appearance.rounding.windowRounding - 4
+                    }
+                }
             }
 
             // Bottom-right temp badge
@@ -85,45 +165,11 @@ AbstractBackgroundWidget {
                     return entry && entry.showOverlay !== undefined ? entry.showOverlay : true;
                 }
 
-                Rectangle {
-                    id: tempMask
-                    anchors.fill: parent
-                    radius: Appearance.rounding.windowRounding
-                    visible: false
-                }
-
-                // Blur layer (using technique from BarGradientOverlay.qml)
-                Item {
-                    anchors.fill: parent
-                    layer.enabled: photoImage.status === Image.Ready
-                    layer.effect: OpacityMask {
-                        maskSource: tempMask
-                    }
-
-                    ShaderEffectSource {
-                        id: tempShaderSource
-                        anchors.fill: parent
-                        sourceItem: maskedImage
-                        sourceRect: Qt.rect(tempBadgeContainer.x, tempBadgeContainer.y, tempBadgeContainer.width, tempBadgeContainer.height)
-                        live: false
-                        hideSource: false
-                        visible: false
-                    }
-
-                    MultiEffect {
-                        anchors.fill: parent
-                        source: tempShaderSource
-                        blurEnabled: true
-                        blurMax: 64
-                        blur: 0.65
-                    }
-                }
-
-                // Semi-transparent color overlay over the blurred region
+                // Semi-transparent color overlay
                 Rectangle {
                     anchors.fill: parent
-                    radius: 16
-                    color: Qt.rgba(WidgetColorScheme.cardBgColor.r, WidgetColorScheme.cardBgColor.g, WidgetColorScheme.cardBgColor.b, 0.55)
+                    radius: Appearance.rounding.full
+                    color: ColorUtils.applyAlpha(WidgetColorScheme.cardBgColor, 0.75)
                 }
 
                 RowLayout {
@@ -140,5 +186,13 @@ AbstractBackgroundWidget {
                 }
             }
         }
+    }
+
+    // Drop an image from the file manager to replace this widget's picture.
+    PhotoDropArea {
+        anchors.fill: mainCard
+        entryName: root.configEntryName
+        instanceId: root.widgetInstance?.id ?? ""
+        radius: mainCard.radius
     }
 }

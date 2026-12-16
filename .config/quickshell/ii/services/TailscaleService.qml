@@ -13,6 +13,8 @@ Singleton {
     property string backendState: "NoState"
     property string nodeName: ""
     property string tailnetName: ""
+    /// MagicDNS name of this PC ("pc.tailnet.ts.net"), without the trailing dot.
+    property string dnsName: ""
     property string tailscaleIp4: ""
     property string tailscaleIp6: ""
     property string loginUrl: ""
@@ -44,7 +46,10 @@ Singleton {
     signal loginRequired(string url)
     signal errorOccurred(string message)
     signal peerPingFinished(string peer, bool success, string result)
-    readonly property string envPath: Directories.home.toString().replace(/^file:\/\//, "") + "/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    // The usual FHS dirs first, then the inherited PATH: on NixOS (and Guix) the CLIs live
+    // only in profile dirs such as /run/current-system/sw/bin, so the FHS list alone
+    // can't find them and the service reported itself unavailable.
+    readonly property string envPath: Directories.home.toString().replace(/^file:\/\//, "") + "/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" + (Quickshell.env("PATH") ? ":" + Quickshell.env("PATH") : "")
     property var operationQueue: []
     property var currentOperation: null
     property bool refreshQueued: false
@@ -52,9 +57,18 @@ Singleton {
     property bool componentReady: false
     property bool daemonOperationPending: false
 
+    // perf: Tailscale status only needs to be live while the user is on a surface
+    // that shows it — the sidebar dashboard (toggle + dialog) or Settings. The
+    // bar's dashboard status dot is a *passive* reader of the last-known `active`
+    // and must not keep the `tailscale status` poll alive at idle. Instantiating
+    // this singleton no longer probes/polls; opening a real surface (or
+    // autoConnect) does.
+    readonly property bool wanted: GlobalStates.dashboardPanelOpen || GlobalStates.settingsOpen
+    onWantedChanged: { if (root.wanted && root.enabled && root.componentReady) root.refresh() }
+
     onEnabledChanged: { if (!root.componentReady) return; if (root.enabled) { if (root.stopDaemonWhenDisabled) root.requestDaemon("start"); root.refresh() } else { if (root.active) Quickshell.execDetached(["tailscale", "down"]); if (root.stopDaemonWhenDisabled) root.requestDaemon("stop"); root.operationQueue = []; root.currentOperation = null; root.refreshQueued = false; root.resetDisabled() } }
-    Component.onCompleted: { root.componentReady = true; root.refresh() }
-    Connections { target: Config; function onReadyChanged() { if (Config.ready) { root.autoConnectAttempted = false; root.refresh() } } }
+    Component.onCompleted: { root.componentReady = true; if (root.autoConnect || root.wanted) root.refresh() }
+    Connections { target: Config; function onReadyChanged() { if (Config.ready) { root.autoConnectAttempted = false; if (root.autoConnect || root.wanted) root.refresh() } } }
 
     function enqueue(kind: string, command: list<string>, data: var): void { const q = root.operationQueue.slice(); q.push({ kind: kind, command: command, data: data }); root.operationQueue = q; root.startNext() }
     function startNext(): void { if (root.currentOperation !== null || !root.operationQueue.length) return; const q = root.operationQueue.slice(); root.currentOperation = q.shift(); root.operationQueue = q; commandProc.command = root.currentOperation.command; commandProc.running = true }
@@ -103,6 +117,15 @@ Singleton {
         root.errorMessage = ""
         root.enqueue("up", root.buildUpCommand(), null)
     }
+    /// Brings a logged-in but stopped Tailscale up, without the polkit prompt that
+    /// starting the daemon would need (ii tools' remote access calls it unattended).
+    function ensureUp(): void {
+        if (!root.enabled || !root.available || root.loading || root.backendState !== "Stopped")
+            return
+        root.loading = true
+        root.errorMessage = ""
+        root.enqueue("up", root.buildUpCommand(), null)
+    }
     function disconnectTailscale(): void { if (!root.available) { root.setError(Translation.tr("Tailscale is unavailable")); return } root.loading = true; root.statusText = Translation.tr("Disconnecting…"); root.errorMessage = ""; root.enqueue("down", ["tailscale", "down"], null) }
     function logout(): void { if (!root.available) { root.setError(Translation.tr("Tailscale is unavailable")); return } root.loading = true; root.errorMessage = ""; root.enqueue("logout", ["tailscale", "logout"], null) }
     function openLoginUrl(): void { if (root.loginUrl) Quickshell.execDetached(["xdg-open", root.loginUrl]); else root.setError(Translation.tr("No Tailscale login URL is available")) }
@@ -135,7 +158,7 @@ Singleton {
         root.backendState = String(data.BackendState || "NoState")
         root.active = root.backendState === "Running"
         root.loginUrl = String(data.AuthURL || "")
-        root.nodeName = ""; root.tailnetName = ""; const self = data.Self || {}; root.nodeName = String(self.HostName || ""); root.tailnetName = self.DNSName ? String(self.DNSName).split(".")[1] || "" : ""
+        root.nodeName = ""; root.tailnetName = ""; const self = data.Self || {}; root.nodeName = String(self.HostName || ""); root.dnsName = String(self.DNSName || "").replace(/\.$/, ""); root.tailnetName = self.DNSName ? String(self.DNSName).split(".")[1] || "" : ""
         if (root.loginUrl) root.loginRequired(root.loginUrl)
         root.tailscaleIp4 = ""; root.tailscaleIp6 = ""; for (const ip of (self.TailscaleIPs || [])) { if (String(ip).includes(":")) root.tailscaleIp6 = ip; else root.tailscaleIp4 = ip }
         const peersOut = []; const exits = []; let selectedExit = ""
@@ -181,5 +204,5 @@ Singleton {
             root.refresh()
         }
     }
-    Timer { id: pollTimer; interval: 12000; repeat: true; running: root.enabled && root.available; onTriggered: if (!root.loading) root.refresh() }
+    Timer { id: pollTimer; interval: 12000; repeat: true; running: root.enabled && root.available && root.wanted; onTriggered: if (!root.loading) root.refresh() }
 }

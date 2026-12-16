@@ -15,15 +15,15 @@ AbstractBackgroundWidget {
 
     configEntryName: "scallop_number_clock"
 
-    visibleWhenLocked: root.lockBehavior === "keep"
+    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "custom"
                     || root.lockBehavior === "center"
                     || root.lockBehavior === "lockOnly"
                     || (Config.options.lock.centerWidget === "scallop_number_clock")
 
     opacity: {
         if (root.lockBehavior === "lockOnly")
-            return GlobalStates.screenLocked ? 1 : 0;
-        if (GlobalStates.screenLocked && !visibleWhenLocked)
+            return root.lockLookHere ? 1 : 0;
+        if (root.lockLookHere && !visibleWhenLocked)
             return 0;
         return 1;
     }
@@ -66,18 +66,26 @@ AbstractBackgroundWidget {
             id: clockBgShape
             anchors.fill: parent
             shape: MaterialShape.Shape.Cookie12Sided
-            color: root.colBg
+            color: WidgetColorScheme.tintBackground(root.colBg)
         }
 
         // 2. Numbers & Bubbles Canvas Overlay
-        ScallopNumberClock {
+        // Supersampled: this dial is a Canvas, so it rasterises at its own
+        // item size. Without this it would be a stretched bitmap the moment
+        // the widget is scaled up.
+        Supersampled {
             anchors.fill: parent
-            useBlackBg:            root.cfgUseBlackBg
-            enableGlassReflection: root.cfgEnableGlassReflection
-            showHourHand:          root.cfgShowHourHand
-            showMinuteBubble:      root.cfgShowMinuteBubble
-            showDots:              root.cfgShowDots
-            boldFont:              root.cfgBoldFont
+            factor: root.renderScale
+        
+            ScallopNumberClock {
+                anchors.fill: parent
+                useBlackBg:            root.cfgUseBlackBg
+                enableGlassReflection: root.cfgEnableGlassReflection
+                showHourHand:          root.cfgShowHourHand
+                showMinuteBubble:      root.cfgShowMinuteBubble
+                showDots:              root.cfgShowDots
+                boldFont:              root.cfgBoldFont
+            }
         }
 
         // 3. Center Cookie12Sided Date Badge (Day of Month & Weekday)

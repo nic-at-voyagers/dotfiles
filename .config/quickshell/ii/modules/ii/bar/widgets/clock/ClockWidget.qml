@@ -9,8 +9,8 @@ Item {
     id: root
     property bool showDate: Config.options.bar.verbose
     property bool isMaterial: Config.options.bar.styles.clock === "material"
-    property bool vertical: Config.options.bar.vertical
-    implicitWidth: root.isMaterial ? (rowLoader.item?.implicitWidth) : (rowLoader.item?.implicitWidth + rowLoader.item?.spacing * 10)
+    property bool vertical: BarPlacement.vertical
+    implicitWidth: root.isMaterial ? (rowLoader.item?.implicitWidth) : (rowLoader.item?.implicitWidth + rowLoader.item?.spacing * 3)
     implicitHeight: Appearance.sizes.baseBarHeight
     property color colText: dropArea.containsDrag ? Appearance.colors.colPrimary : rootItem.highlighted ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
 
@@ -46,7 +46,7 @@ Item {
                     visible: root.showDate
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: root.colText
-                    text: DateTime.longDate
+                    text: (Config.options.bar.clock.showDayName ?? true) ? DateTime.longDate : DateTime.longDateNoDayName
                 }
 
                 // LocalSend files attached chip
@@ -133,7 +133,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.verticalCenterOffset: 1
                         color: Config.options.bar.clock.swapPrimaryWithSecondary ? Appearance.colors.colOnPrimary : Appearance.colors.colPrimary
-                        text: DateTime.longDate
+                        text: (Config.options.bar.clock.showDayName ?? true) ? DateTime.longDate : DateTime.longDateNoDayName
                         font.pixelSize: Config.options.bar.clock.swapPrimaryWithSecondary ? Appearance.font.pixelSize.smallie : Appearance.font.pixelSize.small
                     }
                 }
@@ -156,11 +156,17 @@ Item {
     MouseArea {
         id: mouseArea
         anchors.fill: parent
-        hoverEnabled: !Config.options.bar.tooltips.clickToShow
+        hoverEnabled: !BarInteraction.clickToShow
 
-        ClockWidgetPopup {
-            compact: Config.options.bar.tooltips.compactPopups
-            hoverTarget: mouseArea
+        // Lazy: the StyledPopup controller (and its window) is only built when
+        // the widget is actually approached, like ExpressiveSports does.
+        PopupLoader {
+            active: BarInteraction.enablePopups
+                && (BarInteraction.clickToShow || mouseArea.containsMouse || held)
+            sourceComponent: ClockWidgetPopup {
+                compact: Config.options.bar.tooltips.compactPopups
+                hoverTarget: mouseArea
+            }
         }
     }
 

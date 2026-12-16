@@ -21,9 +21,13 @@ Item {
     property var  leftList
     property var  centerList
     property var  rightList
+    // The config's values unless Settings' preview tries others on.
+    property int backgroundStyle: Config.options.bar.barBackgroundStyle
+    property int screenRounding: Config.options.appearance.fakeScreenRounding
 
     property color actualColor: root.showBarBackground
-        ? (Config.options.bar.expressiveColors
+        ? (Config.options.bar.amoledBackground ? "#000000"
+            : Config.options.bar.expressiveColors
             ? root.activeTheme.barBackground
             : Appearance.colors.colLayer0)
         : "transparent"
@@ -32,34 +36,26 @@ Item {
         animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(root)
     }
 
+    // With the wrapped frame on, this bar is welded to the frame ring and the
+    // shell casts a single shadow from WrappedFrameVisuals, below every panel.
+    // Keeping a private shadow here would paint it on top of the frame strips,
+    // of the concave corners and of an open Connect sidebar.
+    // When welded, WrappedFrameVisuals already renders the bar plate underneath,
+    // so this background stays transparent to prevent duplicate blending.
+    readonly property bool weldedToFrame: root.screenRounding === 3 && root.backgroundStyle !== 3
+
     Rectangle {
         id: barBackground
         anchors.fill: parent
-        color: root.actualColor
+        color: root.weldedToFrame ? "transparent" : root.actualColor
         radius: 0
 
-        layer.enabled: Config.options.bar.dropShadow && !ShellModePolicy.barDropShadowBlocked
+        layer.enabled: !root.weldedToFrame && Config.options.bar.dropShadow && !ShellModePolicy.barDropShadowBlocked
         layer.effect: MultiEffect {
             shadowEnabled: true
             shadowColor: Qt.rgba(0, 0, 0, 0.28)
-            shadowVerticalOffset: Config.options.bar.bottom ? -4 : 4
+            shadowVerticalOffset: BarPlacement.bottom ? -4 : 4
             shadowBlur: 1.0
-        }
-    }
-
-    Rectangle {
-        id: bottomShadowGradient
-        visible: Config.options.bar.dropShadow && !Config.options.bar.autoHide.enable && !ShellModePolicy.barDropShadowBlocked
-        anchors {
-            bottom: barBackground.bottom
-            left: barBackground.left
-            right: barBackground.right
-        }
-        height: 6
-        radius: barBackground.radius
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: "transparent" }
-            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.12) }
         }
     }
 
@@ -91,7 +87,22 @@ Item {
     Item {
         id: middleSection
         anchors { top: parent.top; bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
-        width: middleLeft.width + centerCenter.width + middleRight.width + 8
+        // `centerCenter` is centred in here and the two side rows hang off it
+        // with a 4px margin, so the box has to be symmetric around the centre:
+        // whichever side is wider decides the slack, and both fit.
+        //
+        // The old form was `middleLeft + centerCenter + middleRight + 8`, which
+        // charged for those two margins even when the rows they belong to were
+        // empty. In `island` background style that is *always* — BarLayout
+        // forces `centerIdx` to -1 there, so every centre widget lands in
+        // `centerList` and the side rows are zero-wide. The island wraps this
+        // box, so the phantom 4px on each side became visible padding inside
+        // the pill; in every other background style the bar's own full-width
+        // surface hid it, which is why the margins only looked wrong here.
+        readonly property real sideSlack: Math.max(
+            middleLeft.width > 0 ? middleLeft.width + 4 : 0,
+            middleRight.width > 0 ? middleRight.width + 4 : 0)
+        width: centerCenter.width + middleSection.sideSlack * 2
 
         RowLayout {
             id: middleLeft
@@ -99,6 +110,7 @@ Item {
             Repeater {
                 model: root.leftList
                 delegate: BarComponent {
+                    growthEdge: "trailing"
                     list: Config.options.bar.layouts.center; barSection: 1
                     originalIndex: Config.options.bar.layouts.center.findIndex(e => e.id === modelData.id)
                 }
@@ -121,6 +133,7 @@ Item {
             Repeater {
                 model: root.rightList
                 delegate: BarComponent {
+                    growthEdge: "leading"
                     list: Config.options.bar.layouts.center; barSection: 1
                     originalIndex: Config.options.bar.layouts.center.findIndex(e => e.id === modelData.id)
                 }
@@ -149,8 +162,8 @@ Item {
         implicitHeight: Appearance.sizes.baseBarHeight
         onScrollDown: if (Config.options.bar.enableBrightnessScroll) Brightness.decreaseBrightness()
         onScrollUp:   if (Config.options.bar.enableBrightnessScroll) Brightness.increaseBrightness()
-        onMovedAway:  GlobalStates.osdBrightnessOpen = false
-        onPressed: event => { if (event.button === Qt.LeftButton) GlobalStates.toggleLeftSidebar(root.screen?.name); }
+        onMovedAway:  if (Config.options.bar.enableBrightnessScroll) GlobalStates.osdBrightnessOpen = false
+        onPressed: event => { if (event.button === Qt.LeftButton && Config.options.bar.sidebarClickOpen) GlobalStates.toggleLeftSidebar(root.screen?.name); }
 
         ScrollHint {
             reveal: barLeftSideMouseArea.hovered && Config.options.bar.enableBrightnessScroll
@@ -168,8 +181,8 @@ Item {
         implicitHeight: Appearance.sizes.baseBarHeight
         onScrollDown: if (Config.options.bar.enableVolumeScroll) Audio.decrementVolume()
         onScrollUp:   if (Config.options.bar.enableVolumeScroll) Audio.incrementVolume()
-        onMovedAway:  GlobalStates.osdVolumeOpen = false
-        onPressed: event => { if (event.button === Qt.LeftButton) GlobalStates.toggleRightSidebar(root.screen?.name); }
+        onMovedAway:  if (Config.options.bar.enableVolumeScroll && !GlobalStates.osdInteractiveActive) GlobalStates.osdVolumeOpen = false
+        onPressed: event => { if (event.button === Qt.LeftButton && Config.options.bar.sidebarClickOpen) GlobalStates.toggleRightSidebar(root.screen?.name); }
 
         ScrollHint {
             reveal: barRightSideMouseArea.hovered && Config.options.bar.enableVolumeScroll

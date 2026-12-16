@@ -8,8 +8,14 @@ Item {
     required property string iconName
     required property double percentage
     property int warningThreshold: 100
-    implicitHeight: resourceProgress.implicitHeight
+    property bool shown: true
+    visible: shown && height > 0
+    implicitHeight: shown ? resourceProgress.implicitHeight : 0
     implicitWidth: Appearance.sizes.verticalBarWidth
+
+    Behavior on implicitHeight {
+        animation: Appearance.animation.barResize.numberAnimation.createObject(this)
+    }
 
     property bool warning: percentage * 100 >= warningThreshold
 

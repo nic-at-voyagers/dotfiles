@@ -1,3 +1,4 @@
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -13,6 +14,41 @@ Item {
     id: root
     property real spacing: 8
 
+    // Tells EmailService to auto-poll Gmail only while this tab is actually the
+    // visible one. Mirrors CheatsheetWorkspaces' isCurrentTab; the try/catch
+    // falls back to the previous always-on behaviour if the tab context isn't
+    // available, so it can never make email fetch *less* than before by mistake.
+    readonly property bool isCurrentTab: {
+        try {
+            return swipeView.currentIndex === index;
+        } catch (e) {
+            return true;
+        }
+    }
+    readonly property bool isTabActive: (GlobalStates?.cheatsheetOpen ?? false) && root.visible && root.isCurrentTab
+
+    Binding {
+        target: EmailService
+        property: "cheatsheetTabActive"
+        value: root.isTabActive
+    }
+
+    Component.onCompleted: {
+        if (EmailService.authenticated && EmailService.inboxMessages.count === 0) {
+            EmailService.syncLabel(root.activeTab);
+        }
+    }
+
+    onIsTabActiveChanged: {
+        if (isTabActive && EmailService.authenticated && EmailService.inboxMessages.count === 0) {
+            EmailService.syncLabel(root.activeTab);
+        }
+    }
+
+    Component.onDestruction: {
+        EmailService.cheatsheetTabActive = false;
+    }
+
     property string activeTab: "inbox"
 
     property bool emailOpen: false
@@ -27,6 +63,11 @@ Item {
     property bool selectedUnread: false
     property string selectedLabelsString: ""
     property bool selectedIsStack: false
+    // Cheatsheet.qml stops the tab swipe while this is true, so a horizontal
+    // drag inside an open email selects text instead of changing tabs.
+    readonly property bool horizontalSwipeLocked: root.emailOpen
+        && ((emailContent.visible && emailContent.locksHorizontalSwipe)
+            || (emailStackedContent.visible && emailStackedContent.locksHorizontalSwipe))
 
     property real emailOpenStartX: 0
     property real emailOpenStartY: 0
@@ -76,9 +117,13 @@ Item {
             Layout.fillHeight: true
             Layout.fillWidth: true
 
-            EmailAuth {
+            // The setup form, the composer and the settings were built with
+            // every opening and hidden; together they were most of the tab's
+            // build cost. Each is now built when first shown.
+            Loader {
                 anchors.fill: parent
-                visible: !EmailService.authenticated
+                active: !EmailService.authenticated
+                sourceComponent: EmailAuth {}
             }
 
             EmailInbox {
@@ -110,7 +155,18 @@ Item {
 
                 loading: EmailService.loading
                 activeTab: root.activeTab
-                model: root.activeTab === "all_inboxes" ? EmailService.allInboxesMessages : root.activeTab === "spam" ? EmailService.spamMessages : root.activeTab === "sent" ? EmailService.sentMessages : root.activeTab === "trash" ? EmailService.trashMessages : root.activeTab === "starred" ? EmailService.starredMessages : root.activeTab === "important" ? EmailService.importantMessages : root.activeTab === "purchases" ? EmailService.purchasesMessages : root.activeTab === "search" ? EmailService.searchMessagesModel : root.activeTab.indexOf("label_") === 0 ? EmailService.searchMessagesModel : EmailService.inboxMessages
+                model: {
+                    let tab = (root.activeTab || "").toLowerCase();
+                    if (tab === "all_inboxes") return EmailService.allInboxesMessages;
+                    if (tab === "spam") return EmailService.spamMessages;
+                    if (tab === "sent") return EmailService.sentMessages;
+                    if (tab === "trash") return EmailService.trashMessages;
+                    if (tab === "starred") return EmailService.starredMessages;
+                    if (tab === "important") return EmailService.importantMessages;
+                    if (tab === "purchases") return EmailService.purchasesMessages;
+                    if (tab === "search" || tab.indexOf("label_") === 0) return EmailService.searchMessagesModel;
+                    return EmailService.inboxMessages;
+                }
                 onEmailSelected: function (messageId, threadId, isStack, startX, startY, startWidth, startHeight, iconX, iconY, iconW, iconH, subjectX, subjectY, subjectW, subjectH) {
                     // Buscar dados do email no model ativo
                     var currentModel = emailInbox.model;
@@ -185,7 +241,7 @@ Item {
                 onReplyRequested: function (to, subject, body, threadId, inReplyTo) {
                     emailStackedContent.startClose();
                     root.activeTab = "compose";
-                    emailCompose.setReplyMode(to, subject, body, threadId, inReplyTo);
+                    composeLoader.item.setReplyMode(to, subject, body, threadId, inReplyTo);
                 }
             }
 
@@ -230,25 +286,39 @@ Item {
                 onReplyRequested: {
                     emailContent.startClose();
                     root.activeTab = "compose";
-                    emailCompose.setReplyMode(to, subject, body, threadId, inReplyTo);
+                    composeLoader.item.setReplyMode(to, subject, body, threadId, inReplyTo);
                 }
             }
 
-            EmailCompose {
-                id: emailCompose
+            // Kept after its first use, for the closing animation and the draft.
+            Loader {
+                id: composeLoader
+                readonly property bool wanted: root.activeTab === "compose"
+                property bool built: false
+                onWantedChanged: if (wanted) built = true
                 anchors.fill: parent
                 z: 11
-                visible: isOpen || isAnimating
-                isOpen: root.activeTab === "compose"
-                onCloseRequested: {
-                    root.activeTab = "inbox";
-                    emailSidebar.activeTab = "inbox";
+                active: wanted || built
+                sourceComponent: EmailCompose {
+                    visible: isOpen || isAnimating
+                    onCloseRequested: {
+                        root.activeTab = "inbox";
+                        emailSidebar.activeTab = "inbox";
+                    }
                 }
+                // Bound after creation, so the first opening runs
+                // onIsOpenChanged and animates like the later ones.
+                onLoaded: item.isOpen = Qt.binding(() => root.activeTab === "compose")
             }
 
-            EmailSettings {
+            Loader {
+                readonly property bool shown: (EmailService.authenticated || EmailService.userEmail !== "") && root.activeTab === "settings"
+                property bool built: false
+                onShownChanged: if (shown) built = true
                 anchors.fill: parent
-                visible: (EmailService.authenticated || EmailService.userEmail !== "") && root.activeTab === "settings"
+                active: shown || built
+                visible: shown
+                sourceComponent: EmailSettings {}
             }
 
             // Global Loading Overlay - Only shown if the list is empty and we are fetching

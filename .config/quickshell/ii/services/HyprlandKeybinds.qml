@@ -14,37 +14,73 @@ import Quickshell.Hyprland
  */
 Singleton {
     id: root
-    property var keybinds: []
-    property var keybindCategories: []
+    property string keybindParserPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/hyprland/get_keybinds.py`)
+    property string defaultKeybindConfigPath: FileUtils.trimFileProtocol(`${Directories.config}/hypr/hyprland/keybinds.lua`)
+    property string userKeybindConfigPath: FileUtils.trimFileProtocol(`${Directories.config}/hypr/custom/keybinds.lua`)
+    property var defaultKeybinds: {"children": []}
+    property var userKeybinds: {"children": []}
+    property var keybinds: ({
+        children: [
+            ...(defaultKeybinds.children ?? []),
+            ...(userKeybinds.children ?? []),
+        ]
+    })
+
+    function dispatchBinding(binding: var): bool {
+        const dispatcher = String(binding?.dispatcher ?? "").trim();
+        const params = String(binding?.params ?? "");
+        if (dispatcher.length === 0)
+            return false;
+
+        // The Lua API spells these dispatchers as expressions, and Hyprland's
+        // Lua bind table exposes them as internal `__lua` callbacks. Rebuild
+        // the public dispatcher expression so Search executes the original
+        // command rather than attempting to invoke that internal callback.
+        if (dispatcher === "global")
+            Hyprland.dispatch(`hl.dsp.global(${JSON.stringify(params)})`);
+        else if (dispatcher === "exec")
+            Hyprland.dispatch(`hl.dsp.exec_cmd(${JSON.stringify(params)})`);
+        else
+            Hyprland.dispatch(`${dispatcher}${params.length > 0 ? " " + params : ""}`);
+        return true;
+    }
 
     Connections {
         target: Hyprland
 
         function onRawEvent(event) {
             if (event.name == "configreloaded") {
-                getKeybinds.running = true
+                getDefaultKeybinds.running = true
+                getUserKeybinds.running = true
             }
         }
     }
 
     Process {
-        id: getKeybinds
+        id: getDefaultKeybinds
         running: true
-        command: ["hyprctl", "binds", "-j"]
+        command: [root.keybindParserPath, "--path", root.defaultKeybindConfigPath]
         
-        stdout: StdioCollector {
-            onStreamFinished: {
+        stdout: SplitParser {
+            onRead: data => {
                 try {
-                    root.keybinds = JSON.parse(text)
-                    var groups = []
-                    for (var i = 0; i < root.keybinds.length; i++) {
-                        var bind = root.keybinds[i].description
-                        var group = bind.substring(0, bind.indexOf(":"))
-                        if (!groups.includes(group) && group.length > 0) {
-                            groups.push(group)
-                        }
-                    }
-                    root.keybindCategories = groups
+                    root.defaultKeybinds = JSON.parse(data)
+                } catch (e) {
+                    console.error("[CheatsheetKeybinds] Error parsing keybinds:", e)
+                }
+            }
+        }
+    }
+
+    Process {
+        id: getUserKeybinds
+        running: true
+        command: [root.keybindParserPath, "--path", root.userKeybindConfigPath]
+        
+        stdout: SplitParser {
+            onRead: data => {
+                try {
+                    root.userKeybinds = JSON.parse(data)
                 } catch (e) {
                     console.error("[CheatsheetKeybinds] Error parsing keybinds:", e)
                 }
@@ -52,4 +88,3 @@ Singleton {
         }
     }
 }
-

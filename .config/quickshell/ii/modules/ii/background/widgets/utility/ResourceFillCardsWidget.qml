@@ -15,14 +15,14 @@ AbstractBackgroundWidget {
 
     configEntryName: "resource_fill_cards"
 
-    visibleWhenLocked: root.lockBehavior === "keep"
+    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "custom"
                     || root.lockBehavior === "center"
                     || root.lockBehavior === "lockOnly"
 
     opacity: {
         if (root.lockBehavior === "lockOnly")
-            return GlobalStates.screenLocked ? 1 : 0;
-        if (GlobalStates.screenLocked && !visibleWhenLocked)
+            return root.lockLookHere ? 1 : 0;
+        if (root.lockLookHere && !visibleWhenLocked)
             return 0;
         return 1;
     }
@@ -30,6 +30,35 @@ AbstractBackgroundWidget {
     readonly property bool enableCpu: Config.options.background.widgets.resource_fill_cards?.enableCpu ?? true
     readonly property bool enableRam: Config.options.background.widgets.resource_fill_cards?.enableRam ?? true
     readonly property bool enableDisk: Config.options.background.widgets.resource_fill_cards?.enableDisk ?? true
+    property bool _temperatureMetricRequested: false
+    property bool _diskMetricRequested: false
+
+    function syncResourceMetricRequests() {
+        const visibleWidget = root.visible && !root.isPreview;
+        const wantTemperature = visibleWidget && root.enableCpu;
+        const wantDisk = visibleWidget && root.enableDisk;
+        if (_temperatureMetricRequested !== wantTemperature) {
+            ResourceUsage.requestMetric("temperature", wantTemperature);
+            _temperatureMetricRequested = wantTemperature;
+        }
+        if (_diskMetricRequested !== wantDisk) {
+            ResourceUsage.requestMetric("disk", wantDisk);
+            _diskMetricRequested = wantDisk;
+        }
+    }
+
+    Component.onCompleted: syncResourceMetricRequests()
+    Component.onDestruction: {
+        if (_temperatureMetricRequested)
+            ResourceUsage.requestMetric("temperature", false);
+        if (_diskMetricRequested)
+            ResourceUsage.requestMetric("disk", false);
+    }
+    onVisibleChanged: syncResourceMetricRequests()
+    onIsPreviewChanged: syncResourceMetricRequests()
+    onEnableCpuChanged: syncResourceMetricRequests()
+    onEnableDiskChanged: syncResourceMetricRequests()
+
     readonly property real contentScale: (Config.options.background.widgets.resource_fill_cards?.widgetSize ?? 100) / 100.0
     readonly property string orientation: Config.options.background.widgets.resource_fill_cards?.orientation ?? "horizontal"
     readonly property bool isHorizontal: orientation === "horizontal"
@@ -57,7 +86,7 @@ AbstractBackgroundWidget {
     Rectangle {
         id: outerCardBg
         anchors.fill: parent
-        color: WidgetColorScheme.cardBgColor
+        color: WidgetColorScheme.tintBackground(WidgetColorScheme.cardBgColor)
         radius: Appearance.rounding.windowRounding
 
         layer.enabled: true
@@ -146,7 +175,7 @@ AbstractBackgroundWidget {
                     Rectangle {
                         id: cardInnerBg
                         anchors.fill: parent
-                        color: cardItem.containerColor
+                        color: WidgetColorScheme.tintBackground(cardItem.containerColor)
                         radius: Math.max(0, Appearance.rounding.windowRounding - (4 * root.contentScale))
 
                         layer.enabled: true

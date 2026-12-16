@@ -13,11 +13,16 @@ Helper passivo para observação e reconhecimento de gestos em telas touchscreen
 ## Build & Instalação
 
 ```bash
-cd ~/.config/quickshell/ii/scripts/touchGestures/touch_gestures_src
-cargo build --release
-cp target/release/touch_gestures ../touch_gestures
-chmod +x ../touch_gestures
+~/.config/quickshell/ii/scripts/rust-helpers.sh install touch_gestures   # baixa o build da CI
+~/.config/quickshell/ii/scripts/rust-helpers.sh build touch_gestures     # compila aqui
 ```
+
+`install` baixa o build estático que a CI publica para exatamente este código
+(`.github/workflows/helpers.yml`) e só compila quando não há download e o cargo está
+instalado. Nos dois casos o script instala com `mv` (sobrescrever o binário em execução
+falha com `ETXTBSY`) e grava em `.touch_gestures.stamp` o hash do código que originou o
+binário — é assim que a shell e o atualizador percebem, depois de uma atualização,
+que o daemon ficou para trás (`rust-helpers.sh status`).
 
 ## Permissões
 

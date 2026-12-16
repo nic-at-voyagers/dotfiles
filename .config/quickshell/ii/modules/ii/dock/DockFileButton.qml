@@ -5,11 +5,13 @@ import qs
 import qs.services
 import Qt5Compat.GraphicalEffects
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Widgets
 import Quickshell.Hyprland
 import Quickshell.Io
+import org.kde.kirigami as Kirigami
 import "./widgets"
 
 DockButton {
@@ -20,25 +22,30 @@ DockButton {
     property string filePath: ""
 
     property int buttonSize: Appearance.sizes.dockButtonSize
-    property int dotMargin: Math.round((Config.options?.dock.height ?? 60) * 0.2)
+    readonly property real dotMargin: root.dockContent?.dotMargin ?? Math.max(1, Math.round((Config.options?.dock.height ?? 60) * 0.2) - 2)
+    readonly property real dotMarginV: root.dockContent?.dotMarginV ?? root.dotMargin
+    readonly property real slotWidth: root.dockContent?.buttonSlotSize ?? (root.buttonSize + root.dotMargin * 2)
+    readonly property real slotHeight: root.dockContent
+        ? (root.isVertical ? root.dockContent.buttonSlotSize : root.dockContent.buttonSlotHeight)
+        : (root.buttonSize + root.dotMarginV * 2)
 
     readonly property bool isVertical: dockContent?.isVertical ?? false
 
     readonly property string fileName: {
-        const parts = filePath.split("/").filter(s => s.length > 0)
-        return parts[parts.length - 1] ?? filePath
+        const parts = filePath.split("/").filter(s => s.length > 0);
+        return parts[parts.length - 1] ?? filePath;
     }
 
     readonly property string containingDir: {
-        const idx = filePath.lastIndexOf("/")
-        return idx > 0 ? filePath.substring(0, idx) : filePath
+        const idx = filePath.lastIndexOf("/");
+        return idx > 0 ? filePath.substring(0, idx) : filePath;
     }
 
     readonly property string mimeIcon: dockContent?.mimeIconFromPath(filePath) ?? "insert_drive_file"
 
     readonly property bool isDirectory: {
-        const lastPart = filePath.toString().split("/").filter(s => s).pop() ?? ""
-        return !lastPart.includes(".") || filePath.endsWith("/")
+        const lastPart = filePath.toString().split("/").filter(s => s).pop() ?? "";
+        return !lastPart.includes(".") || filePath.endsWith("/");
     }
 
     readonly property bool isImage: /\.(png|jpe?g|webp|gif|svg|bmp|ico)$/i.test(filePath)
@@ -49,29 +56,29 @@ DockButton {
         id: mimeQueryProcess
         command: ["xdg-mime", "query", "filetype", root.filePath]
         stdout: SplitParser {
-            onRead: (line) => {
-                const mime = line.trim()
-                // Convert MIME type (e.g. "text/plain") to XDG icon name ("text-plain")
-                if (mime !== "") root.cachedXdgIcon = mime.replace("/", "-")
+            onRead: line => {
+                const mime = line.trim();
+                if (mime !== "")
+                    root.cachedXdgIcon = mime.replace("/", "-");
             }
         }
     }
 
     Component.onCompleted: {
         if (!root.isImage && root.filePath !== "" && !root.isDirectory)
-            mimeQueryProcess.running = true
+            mimeQueryProcess.running = true;
     }
 
     onFilePathChanged: {
         if (!root.isImage && root.filePath !== "" && !root.isDirectory) {
-            root.cachedXdgIcon = ""
-            mimeQueryProcess.running = true
+            root.cachedXdgIcon = "";
+            mimeQueryProcess.running = true;
         }
     }
 
     readonly property string resolvedXdgIcon: {
-        TaskbarApps.iconThemeRevision   // reactive dependency — retriggers on theme change
-        const dirs = TaskbarApps.xdgUserDirs
+        TaskbarApps.iconThemeRevision;
+        const dirs = TaskbarApps.xdgUserDirs;
 
         if (root.isDirectory) {
             const map = {
@@ -82,122 +89,147 @@ DockButton {
                 [dirs.videos]: "folder-videos",
                 [dirs.desktop]: "folder-desktop",
                 [dirs.publicshare]: "folder-publicshare",
-                [dirs.templates]: "folder-templates",
-            }
-            return Quickshell.iconPath(map[filePath.toString()] ?? "folder", "folder")
+                [dirs.templates]: "folder-templates"
+            };
+            return Quickshell.iconPath(map[filePath.toString()] ?? "folder", "folder");
         }
 
-        if (root.isImage) return ""
-
+        if (root.isImage)
+            return "";
         if (root.cachedXdgIcon !== "")
-            return Quickshell.iconPath(root.cachedXdgIcon, "text-x-generic")
-
-        return Quickshell.iconPath("text-x-generic", "application-x-generic")
+            return Quickshell.iconPath(root.cachedXdgIcon, "text-x-generic");
+        return Quickshell.iconPath("text-x-generic", "application-x-generic");
     }
 
-    readonly property bool isDragging: dockContent?.fileDragActive === true
-                                    && dockContent?.fileDraggedIndex === delegateIndex
+    width: root.slotWidth
+    height: root.slotHeight
+    readonly property real magScale: root.dockMagnificationScale
 
-    // Computes how much this delegate should shift to make room for the dragged item
-    readonly property real shiftOffset: {
-        if (!dockContent?.fileDragActive || dockContent.fileDraggedIndex < 0 || delegateIndex === dockContent.fileDraggedIndex) return 0
-
-        const dragIdx = dockContent.fileDraggedIndex
-        const dropIdx = dockContent.fileDropIndex
-        const step = buttonSize + dotMargin * 2
-
-        if (dockContent.fileDragIntent === "unpin")
-            return delegateIndex > dragIdx ? -step : 0
-
-        if (dockContent.fileDragIntent === "reorder") {
-            if (dragIdx < dropIdx && delegateIndex > dragIdx && delegateIndex <= dropIdx) return -step
-            if (dragIdx > dropIdx && delegateIndex >= dropIdx && delegateIndex < dragIdx) return step
-        }
-
-        return 0
+    transformOrigin: {
+        let pos = root.dockContent?.dockPos ?? "bottom";
+        if (pos === "top")
+            return Item.Top;
+        if (pos === "left")
+            return Item.Left;
+        if (pos === "right")
+            return Item.Right;
+        return Item.Bottom;
     }
 
-    width: buttonSize + dotMargin * 2
-    height: buttonSize + dotMargin * 2
-
-    opacity: isDragging ? 0.0 : 1.0
-    Behavior on opacity {
-        enabled: !isDragging && !(dockContent?.fileSuppressAnim ?? false)
-        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(root)
-    }
-
-    z: isDragging ? 100 : 0
-
-    transform: Translate {
-        x: root.isVertical ? 0 : root.shiftOffset
-        y: root.isVertical ? root.shiftOffset : 0
-        Behavior on x {
-            enabled: !root.isDragging && !(dockContent?.fileSuppressAnim ?? false)
-            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-        }
-        Behavior on y {
-            enabled: !root.isDragging && !(dockContent?.fileSuppressAnim ?? false)
-            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+    property real pressProgress: _pressed ? 1 : 0
+    scale: (1 - pressProgress * 0.12) * magScale
+    Behavior on pressProgress {
+        NumberAnimation {
+            duration: Appearance.animation.elementMoveFast.duration
+            easing.type: Appearance.animation.elementMoveFast.type
+            easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
         }
     }
+    // Two tiers (see the delegate wrapper's z): no per-frame render stack reorder.
+    z: magScale > 1.01 ? 2 : 1
 
-    pointingHandCursor: false
+    property bool _pressed: false
+    property bool fileHovered: false
 
+    // Hover tracking for tooltip (separate from drag overlay, matches DockAppButton pattern)
     MouseArea {
-        id: fileMouseArea
-        anchors.centerIn: parent
-        width: root.buttonSize
-        height: root.buttonSize
+        id: hoverArea
+        anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        preventStealing: drag.active
+        acceptedButtons: Qt.NoButton
         cursorShape: Qt.PointingHandCursor
+        onEntered: {
+            root.fileHovered = true;
+            if (dockContent?.suppressHover)
+                return;
+            dockContent?.onButtonEntered(root);
+        }
+        onExited: {
+            root.fileHovered = false;
+            dockContent?.onButtonExited(root);
+        }
+    }
 
-        drag.target: dockContent?.fileDragGhostItem ?? null
-        drag.axis: root.isVertical ? Drag.YAxis : Drag.XAxis
-        drag.threshold: 0
+    // Drag overlay (dots-hyprland pattern)
+    Loader {
+        anchors.fill: parent
+        z: 10
+        active: true
+        sourceComponent: MouseArea {
+            id: dragOverlay
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            preventStealing: true
+            cursorShape: Qt.PointingHandCursor
+            property point pressPoint: Qt.point(0, 0)
+            property int pressButton: Qt.NoButton
+            property bool dragActive: false
 
-        readonly property real ghostHalf: (dockContent?.fileDragGhostItem?.width ?? 0) / 2
-        drag.minimumX: root.isVertical ? 0 : (dockContent?.pinButtonCenter ?? 0) - ghostHalf
-        drag.maximumX: root.isVertical ? 0 : (dockContent?.unpinButtonCenter ?? 0) - ghostHalf
-        drag.minimumY: root.isVertical ? (dockContent?.pinButtonCenter ?? 0) - ghostHalf : 0
-        drag.maximumY: root.isVertical ? (dockContent?.unpinButtonCenter ?? 0) - ghostHalf : 0
-
-        property bool wasDragging: false
-
-        onPressed: {
-            wasDragging = false
-            if (dockContent?.fileDragGhostItem) {
-                const p = root.mapToItem(dockContent, 0, 0)
-                dockContent.fileDragGhostItem.x = p.x + root.dotMargin
-                dockContent.fileDragGhostItem.y = p.y + root.dotMargin
+            onPressed: event => {
+                pressButton = event.button;
+                root._pressed = event.button === Qt.LeftButton;
+                // Local coordinates move under a stationary pointer as the
+                // icon magnifies. Only scene movement can start a real drag.
+                pressPoint = dragOverlay.mapToItem(null, event.x, event.y);
+            }
+            onPositionChanged: event => {
+                if (!pressed || pressButton !== Qt.LeftButton)
+                    return;
+                const point = dragOverlay.mapToItem(null, event.x, event.y);
+                const dist = Math.max(Math.abs(point.x - pressPoint.x), Math.abs(point.y - pressPoint.y));
+                if (!dragActive && dist > 5) {
+                    dragActive = true;
+                    root._pressed = false;
+                    if (dockContent) {
+                        dockContent.buttonHovered = false;
+                        dockContent.lastHoveredButton = null;
+                        dockContent.startItemDrag(root.delegateIndex, dragOverlay, event.x, event.y);
+                    }
+                }
+                if (dragActive) {
+                    if (dockContent)
+                        dockContent.moveItemDrag(dragOverlay, event.x, event.y);
+                }
+            }
+            onReleased: event => {
+                root._pressed = false;
+                if (dragActive) {
+                    dragActive = false;
+                    if (dockContent)
+                        dockContent.endItemDrag();
+                    return;
+                }
+                if (event.button === Qt.RightButton) {
+                    if (dockContent) {
+                        dockContent.buttonHovered = false;
+                        dockContent.lastHoveredButton = null;
+                    }
+                    fileContextMenu.open();
+                    return;
+                }
+                if (root.isDirectory) {
+                    stackPopup.open();
+                    return;
+                }
+                Quickshell.execDetached({
+                    command: ["xdg-open", root.filePath]
+                });
+            }
+            onCanceled: {
+                root._pressed = false;
+                if (dragActive) {
+                    dragActive = false;
+                    if (dockContent)
+                        dockContent.cancelDrag();
+                }
             }
         }
+    }
 
-        onPositionChanged: {
-            if (!drag.active) return
-            if (!wasDragging) {
-                wasDragging = true
-                dockContent.startFileDrag(root.delegateIndex)
-            }
-            dockContent.moveFileDrag()
-        }
-
-        onReleased: (mouse) => {
-            if (wasDragging) {
-                wasDragging = false
-                dockContent.endFileDrag()
-                return
-            }
-            if (mouse.button === Qt.RightButton) {
-                dockContent.buttonHovered = false
-                dockContent.lastHoveredButton = null
-                fileContextMenu.open()
-                return
-            }
-
-            Quickshell.execDetached({ command: ["xdg-open", root.filePath] })
-        }
+    DockStackPopup {
+        id: stackPopup
+        folderPath: root.filePath
+        anchorItem: root
     }
 
     DockFileContextMenu {
@@ -209,15 +241,40 @@ DockButton {
     Connections {
         target: fileContextMenu
         function onActiveChanged() {
-            if (dockContent) dockContent.anyContextMenuOpen = fileContextMenu.active
+            if (!dockContent)
+                return;
+            if (fileContextMenu.active)
+                dockContent.registerContextMenuOpen();
+            else
+                dockContent.registerContextMenuClose();
         }
+    }
+
+    Connections {
+        target: stackPopup
+        function onActiveChanged() {
+            if (!dockContent)
+                return;
+            if (stackPopup.active)
+                dockContent.registerContextMenuOpen();
+            else
+                dockContent.registerContextMenuClose();
+        }
+    }
+
+    // Safety: if this button is destroyed while menu is open, clean up the counter
+    Component.onDestruction: {
+        if (dockContent && fileContextMenu.active)
+            dockContent.registerContextMenuClose();
+        if (dockContent && stackPopup.active)
+            dockContent.registerContextMenuClose();
     }
 
     DockTooltip {
         id: fileTooltip
         parentItem: root
         text: root.fileName
-        showTooltip: fileMouseArea.containsMouse && !(dockContent?.fileDragActive ?? false)
+        showTooltip: root.fileHovered
         tooltipOffset: -root.dotMargin
     }
 
@@ -225,11 +282,32 @@ DockButton {
         anchors.fill: parent
 
         Item {
+            id: fileIconContainer
             width: root.buttonSize
             height: root.buttonSize
             anchors.centerIn: parent
 
-            // Image thumbnail (shown for recognized image files)
+            Loader {
+                id: iconMaskLoader
+                active: Config.options.appearance.icons.enableShapeMask
+                sourceComponent: MaterialShape {
+                    width: Math.max(1, fileIconContainer.width)
+                    height: Math.max(1, fileIconContainer.height)
+                    shapeString: Config.options.appearance.icons.shapeMask
+                    visible: false
+                }
+            }
+
+            layer.enabled: Config.options.appearance.icons.enableShapeMask && iconMaskLoader.item !== null
+            // Rendered at the largest size the lens draws it, or the mask's
+            // texture is stretched into visible steps while magnified.
+            layer.textureSize: Qt.size(Math.ceil(width * (root.dockContent?.magnificationRenderScale ?? 1)),
+                Math.ceil(height * (root.dockContent?.magnificationRenderScale ?? 1)))
+            layer.smooth: true
+            layer.effect: OpacityMask {
+                maskSource: iconMaskLoader.item
+            }
+
             Image {
                 id: thumbnailImage
                 anchors.fill: parent
@@ -240,7 +318,8 @@ DockButton {
                 cache: true
                 sourceSize: Qt.size(root.buttonSize * 2, root.buttonSize * 2)
 
-                layer.enabled: true
+                // Not "=== Ready": a scale change reloads the image, and dropping the layer then segfaults Qt.
+                layer.enabled: root.isImage && thumbnailImage.status !== Image.Null
                 layer.effect: OpacityMask {
                     maskSource: Rectangle {
                         width: thumbnailImage.width
@@ -250,39 +329,35 @@ DockButton {
                 }
             }
 
-            // Placeholder shown while the image thumbnail is loading
             MaterialSymbol {
                 anchors.centerIn: parent
                 visible: root.isImage && thumbnailImage.status !== Image.Ready
                 text: "image"
+                renderType: Text.CurveRendering
                 iconSize: root.buttonSize
                 color: Appearance.colors.colOnLayer0
             }
 
-            // XDG icon for non-image files
             IconImage {
-                id: xdgIcon
-                anchors.centerIn: parent
+                id: xdgIconImage
+                anchors.fill: parent
                 visible: !root.isImage && root.resolvedXdgIcon !== ""
-
-                implicitSize: root.buttonSize
-                width: root.buttonSize
-                height: root.buttonSize
-
                 source: root.resolvedXdgIcon
 
-                // Force icon reload when the theme changes
-                backer.sourceSize: Qt.size(
-                    root.buttonSize + TaskbarApps.iconThemeRevision,
-                    root.buttonSize + TaskbarApps.iconThemeRevision
-                )
+                // Force reload when the icon theme regenerates. Resolved on this thread: the
+                // shared icon loader is not safe to read from Qt's image thread while the
+                // theme is changing under it.
+                asynchronous: false
+                backer.cache: false
+                backer.sourceSize: Qt.size(xdgIconImage.actualSize + TaskbarApps.iconThemeRevision,
+                                           xdgIconImage.actualSize + TaskbarApps.iconThemeRevision)
             }
 
-            // Fallback folder icon for directories with no specific XDG icon
             MaterialSymbol {
                 anchors.centerIn: parent
                 visible: !root.isImage && root.resolvedXdgIcon === "" && root.isDirectory
                 text: "folder"
+                renderType: Text.CurveRendering
                 iconSize: root.buttonSize
                 color: Appearance.colors.colOnLayer0
             }

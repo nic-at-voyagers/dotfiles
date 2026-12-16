@@ -3,6 +3,7 @@ import Quickshell.Io
 import Quickshell.Widgets
 import Quickshell.Services.Mpris
 import QtQuick
+import QtQuick.Window
 import QtQuick.Effects
 import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
@@ -20,11 +21,16 @@ AbstractBackgroundWidget {
 
     configEntryName: "circular_media"
 
-    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "center" || root.lockBehavior === "lockOnly" || (Config.options.lock.centerWidget === "media")
+    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "custom" || root.lockBehavior === "center" || root.lockBehavior === "lockOnly" || (Config.options.lock.centerWidget === "media")
 
-    // Default size is 240x240 for 1:1 widgets as per AGENTS.md guidelines
-    implicitWidth: 240
-    implicitHeight: 240
+    // Default size is 240x240 for 1:1 widgets as per AGENTS.md guidelines.
+    // The size factor is folded into the implicit size rather than left to an
+    // Item.scale on the root: growing the box redraws the widget, scaling the
+    // root stretches a finished bitmap. Everything inside already derives from
+    // root.width, so there is nothing else to convert.
+    readonly property real contentScale: (Config.options.background.widgets.circular_media.widgetSize ?? 100) / 100.0
+    implicitWidth: 240 * contentScale
+    implicitHeight: 240 * contentScale
 
     readonly property bool useAlbumColors: Config.ready ? (Config.options.background.widgets.circular_media.useAlbumColors ?? true) : true
     readonly property MprisPlayer player: MprisController.activePlayer
@@ -33,46 +39,7 @@ AbstractBackgroundWidget {
     readonly property string trackTitle: StringUtils.cleanMusicTitle(player?.trackTitle) || Translation.tr("No media")
     readonly property string trackArtist: player?.trackArtist || Translation.tr("Unknown Artist")
 
-    property bool isLocalArt: artUrl.startsWith("file://")
-    property string artDownloadLocation: Directories.coverArt
-    property string artFileName: Qt.md5(artUrl)
-    property string artFilePath: `${artDownloadLocation}/${artFileName}`
-    property bool artDownloaded: false
-
-    readonly property string artSource: {
-        if (!artUrl)
-            return "";
-        if (isLocalArt)
-            return artUrl;
-        return artDownloaded ? Qt.resolvedUrl(artFilePath) : "";
-    }
-
-    onArtFilePathChanged: {
-        if (!artUrl || artUrl.length === 0) {
-            artDownloaded = false;
-            return;
-        }
-        if (isLocalArt) {
-            artDownloaded = true;
-            return;
-        }
-        artDownloader.targetFile = artUrl;
-        artDownloader.artFilePath = artFilePath;
-        artDownloader.artTempPath = artFilePath + ".tmp";
-        artDownloaded = false;
-        artDownloader.running = true;
-    }
-
-    Process {
-        id: artDownloader
-        property string targetFile: root.artUrl
-        property string artFilePath: root.artFilePath
-        property string artTempPath: root.artFilePath + ".tmp"
-        command: ["bash", "-c", `[ -f ${artFilePath} ] || (curl -4 -sSL '${targetFile}' -o '${artTempPath}' && mv '${artTempPath}' '${artFilePath}')`]
-        onExited: {
-            artDownloaded = true;
-        }
-    }
+    readonly property string artSource: CoverArt.source(root.artUrl)
 
     ColorQuantizer {
         id: colorQuantizer
@@ -110,7 +77,7 @@ AbstractBackgroundWidget {
 
     // Trigger position updates for the progress bar
     Timer {
-        running: root.playing
+        running: root.playing && root.live
         interval: Config.options.resources.updateInterval ?? 1000
         repeat: true
         onTriggered: {
@@ -120,16 +87,18 @@ AbstractBackgroundWidget {
         }
     }
 
-    readonly property real progressValue: {
-        if (!root.player || root.player.length <= 0)
-            return 0.0;
-        return Math.max(0.0, Math.min(1.0, root.player.position / root.player.length));
-    }
+    readonly property real progressValue: MprisController.trackProgressOf(root.player)
+
+    // This widget shares the desktop canvas' compositor surface with other widgets,
+    // so it cannot override Hyprland's ignore_alpha rule by itself. When the user
+    // chooses its problematic low range, omit only this widget's translucent blur
+    // textures while leaving the canvas and every other widget's blur untouched.
+    readonly property bool blurredEffectsSafe: Appearance.ignoreAlpha > 0.3
 
     // Outer bezel shadow support
     StyledDropShadow {
         target: bezelRing
-        visible: Config.options.background.widgets.enableShadows ?? true
+        visible: root.blurredEffectsSafe && (Config.options.background.widgets.enableShadows ?? true)
     }
 
     // Outer Bezel Ring (Moldura) using opaque solid colBackgroundSurfaceContainer base
@@ -137,7 +106,7 @@ AbstractBackgroundWidget {
         id: bezelRing
         anchors.fill: parent
         radius: width / 2
-        color: Appearance.m3colors.m3shadow // Opaque base to prevent transparency leaks
+        color: WidgetColorScheme.tintBackground(Appearance.m3colors.m3shadow)
 
         // Inner Screen Container
         Rectangle {
@@ -145,7 +114,7 @@ AbstractBackgroundWidget {
             anchors.fill: parent
             anchors.margins: parent.width * 0.08 // 8% bezel thickness
             radius: width / 2
-            color: Appearance.m3colors.m3shadow
+            color: WidgetColorScheme.tintBackground(Appearance.m3colors.m3shadow)
 
             // Opaque Background Artwork + Gradient Container (with circular masking)
             Item {
@@ -165,7 +134,7 @@ AbstractBackgroundWidget {
                 // Opaque base behind album art
                 Rectangle {
                     anchors.fill: parent
-                    color: Appearance.m3colors.m3shadow
+                    color: WidgetColorScheme.tintBackground(Appearance.m3colors.m3shadow)
                 }
 
                 // Album Art with a light blur
@@ -177,9 +146,10 @@ AbstractBackgroundWidget {
                     visible: root.artSource !== ""
                     asynchronous: true
 
-                    layer.enabled: true
+                    layer.enabled: root.blurredEffectsSafe
                     layer.effect: FastBlur {
                         radius: 4 // light blur
+                        transparentBorder: true
                     }
                 }
 
@@ -355,27 +325,41 @@ AbstractBackgroundWidget {
                                 visible: false
                             }
 
-                            ConicalGradient {
+                            // Qt5Compat's ConicalGradient feeds its shader from a ShaderEffectSource
+                            // held as a property value, outside the visual tree: it never hears the
+                            // window go away and keeps the gradient rect pinned to the dead
+                            // QQuickWindow. The widgets surface is destroyed and rebuilt (Media Mode
+                            // exit, hideWhenFullscreen), and the next render of the new window
+                            // segfaulted in QQuickItemPrivate::dirty(). Tying the gradient's
+                            // lifetime to the window lets it die with it (see RingMedia.qml).
+                            Item {
                                 id: conicalMask
                                 anchors.fill: progressActiveOutline
-                                angle: -90
                                 visible: false
-                                gradient: Gradient {
-                                    GradientStop {
-                                        position: 0.0
-                                        color: "white"
-                                    }
-                                    GradientStop {
-                                        position: root.progressValue
-                                        color: "white"
-                                    }
-                                    GradientStop {
-                                        position: root.progressValue + 0.0001
-                                        color: "transparent"
-                                    }
-                                    GradientStop {
-                                        position: 1.0
-                                        color: "transparent"
+
+                                Loader {
+                                    anchors.fill: parent
+                                    active: conicalMask.Window.window !== null
+                                    sourceComponent: ConicalGradient {
+                                        angle: -90
+                                        gradient: Gradient {
+                                            GradientStop {
+                                                position: 0.0
+                                                color: "white"
+                                            }
+                                            GradientStop {
+                                                position: root.progressValue
+                                                color: "white"
+                                            }
+                                            GradientStop {
+                                                position: root.progressValue + 0.0001
+                                                color: "transparent"
+                                            }
+                                            GradientStop {
+                                                position: 1.0
+                                                color: "transparent"
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -476,12 +460,7 @@ AbstractBackgroundWidget {
                             return "volume_up";
                         }
 
-                        onClicked: {
-                            GlobalStates.openRightSidebar();
-                            Qt.callLater(() => {
-                                GlobalStates.requestVolumeDialog = true;
-                            });
-                        }
+                        onClicked: GlobalStates.openAudioOutputSettings()
 
                         contentItem: Item {
                             implicitWidth: deviceRowLayout.implicitWidth
@@ -526,9 +505,9 @@ AbstractBackgroundWidget {
             anchors.fill: parent
             z: 10
             enabled: false // Transparent to mouse events
-            visible: Config.options.background.widgets.circular_media.enableGlassReflection ?? true
+            visible: root.blurredEffectsSafe && (Config.options.background.widgets.circular_media.enableGlassReflection ?? true)
 
-            layer.enabled: true
+            layer.enabled: root.blurredEffectsSafe
             layer.effect: OpacityMask {
                 maskSource: Item {
                     width: glassReflectionOverlay.width
@@ -545,6 +524,7 @@ AbstractBackgroundWidget {
                         anchors.fill: parent
                         source: outerMaskBase
                         radius: 3 // soft feather on the bezel mask boundary
+                        transparentBorder: true
                     }
                 }
             }
@@ -553,9 +533,10 @@ AbstractBackgroundWidget {
             Item {
                 id: topReflectionContainer
                 anchors.fill: parent
-                layer.enabled: true
+                layer.enabled: root.blurredEffectsSafe
                 layer.effect: FastBlur {
                     radius: 28 // increased blur/dispersion for a softer, broader premium glass glow
+                    transparentBorder: true
                 }
 
                 // Crescent Mask Shape
@@ -609,9 +590,10 @@ AbstractBackgroundWidget {
             Item {
                 id: bottomReflectionContainer
                 anchors.fill: parent
-                layer.enabled: true
+                layer.enabled: root.blurredEffectsSafe
                 layer.effect: FastBlur {
                     radius: 28 // increased blur/dispersion for a softer, broader premium glass glow
+                    transparentBorder: true
                 }
 
                 // Crescent Mask Shape

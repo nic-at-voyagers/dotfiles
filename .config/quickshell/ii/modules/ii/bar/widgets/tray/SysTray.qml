@@ -1,3 +1,4 @@
+import qs
 import qs.modules.ii.bar.shared
 import QtQuick
 import QtQuick.Layouts
@@ -10,8 +11,8 @@ import qs.modules.common.widgets
 
 Item {
     id: sysTrayRoot
-    implicitWidth: gridLayout.implicitWidth
-    implicitHeight: gridLayout.implicitHeight
+    implicitWidth: hasItems ? gridLayout.implicitWidth : 0
+    implicitHeight: hasItems ? gridLayout.implicitHeight : 0
     property bool vertical: false
     property bool invertSide: false
     property bool trayOverflowOpen: false
@@ -30,7 +31,9 @@ Item {
             closeOverflowMenu();
     }
 
-    readonly property var overflowWindow: trayOverflowLayout.QsWindow ? trayOverflowLayout.QsWindow.window : null
+    readonly property var overflowWindow: overflowPopupLoader.item?.item ?? null
+    // overflowPopup's id lives inside the Loader's component, out of scope here.
+    readonly property bool overflowIpcActive: overflowPopupLoader.item?._ipcActive ?? false
 
     function grabFocus() {
         focusGrab.wanted = true;
@@ -52,16 +55,39 @@ Item {
     }
 
     function releaseFocus() {
-        focusGrab.wanted = false;
+        if (!sysTrayRoot.trayOverflowOpen)
+            focusGrab.wanted = false;
     }
 
     function closeOverflowMenu() {
+        sysTrayRoot.closeActiveMenu();
+        sysTrayRoot.trayOverflowOpen = false;
         focusGrab.wanted = false;
     }
 
     onTrayOverflowOpenChanged: {
         if (sysTrayRoot.trayOverflowOpen) {
             sysTrayRoot.grabFocus();
+            if (overflowPopupLoader.item)
+                overflowPopupLoader.item._clickActive = true;
+        } else {
+            sysTrayRoot.closeActiveMenu();
+            if (overflowPopupLoader.item)
+                overflowPopupLoader.item.close();
+            if (GlobalStates.isBarPopupOpen("tray"))
+                GlobalStates.closeBarPopup("tray");
+            focusGrab.wanted = false;
+        }
+    }
+
+    Connections {
+        target: GlobalStates
+        function onOpenBarPopupsChanged() {
+            if (GlobalStates.isBarPopupOpen("tray")) {
+                sysTrayRoot.trayOverflowOpen = true;
+            } else if (!focusGrab.wanted) {
+                sysTrayRoot.closeOverflowMenu();
+            }
         }
     }
 
@@ -72,9 +98,13 @@ Item {
         // The popup window only exists a moment after trayOverflowOpen flips, so grabbing
         // eagerly would start a grab with no windows in it — Hyprland clears those
         // immediately and the popup would snap shut before it finished opening.
-        active: wanted && (sysTrayRoot.overflowWindow !== null || sysTrayRoot.activeMenu !== null)
-        windows: [sysTrayRoot.overflowWindow, sysTrayRoot.activeMenu]
+        active: wanted && !sysTrayRoot.overflowIpcActive && (sysTrayRoot.overflowWindow !== null || sysTrayRoot.activeMenu !== null)
+        // A menu's cascaded submenus are popups of their own; a click in one
+        // must not read as a click away from the menu.
+        windows: [sysTrayRoot.overflowWindow, sysTrayRoot.activeMenu].concat(sysTrayRoot.activeMenu?.cascadeWindows ?? [])
         onCleared: {
+            if (sysTrayRoot.overflowIpcActive)
+                return;
             // Close the menu before collapsing the overflow popup: the menu window is
             // anchored to an item living inside that popup, so tearing the popup down
             // first leaves the anchor pointing into a destroyed window.
@@ -119,76 +149,39 @@ Item {
                 }
             }
 
-            StyledPopup {
-                id: overflowPopup
-                hoverTarget: trayOverflowButton
-                forceClick: true
-                // We run our own focus grab below, which also has to cover the tray menu
-                // window. A second grab from the popup would clear ours and snap it shut.
-                selfDismiss: false
-                active: sysTrayRoot.trayOverflowOpen && sysTrayRoot.unpinnedItems.length > 0
+            Loader {
+                id: overflowPopupLoader
+                active: sysTrayRoot.unpinnedItems.length > 0 && (sysTrayRoot.trayOverflowOpen || GlobalStates.isBarPopupOpen("tray") || (item?.active ?? false))
+                sourceComponent: StyledPopup {
+                    id: overflowPopup
+                    popupId: "tray"
+                    hoverTarget: trayOverflowButton
+                    forceClick: true
+                    touchToggle: false
+                    selfDismiss: false
+                    _clickActive: sysTrayRoot.trayOverflowOpen || _ipcActive
+                    active: sysTrayRoot.unpinnedItems.length > 0 && (_computedActive || _isClosing)
 
-                GridLayout {
-                    id: trayOverflowLayout
-                    anchors.centerIn: parent
-                    columns: Math.ceil(Math.sqrt(sysTrayRoot.unpinnedItems.length))
-                    columnSpacing: 10
-                    rowSpacing: 10
+                    GridLayout {
+                        id: trayOverflowLayout
+                        anchors.centerIn: parent
+                        columns: Math.ceil(Math.sqrt(sysTrayRoot.unpinnedItems.length))
+                        columnSpacing: 10
+                        rowSpacing: 10
 
-                    readonly property bool startAnim: overflowPopup.opened && overflowPopup.popupOpenProgress > 0.6
-
-                    onStartAnimChanged: {
-                        if (startAnim) {
-                            trayOverflowLayout.opacity = 0.0;
-                            trayOverflowLayout.scale = 0.85;
-                            trayOverflowTransform.y = 25;
-                            Qt.callLater(function() {
-                                trayOverflowAnim.start();
-                            });
-                        }
-                    }
-
-                    Connections {
-                        target: overflowPopup
-                        function onPopupOpenProgressChanged() {
-                            if (overflowPopup.popupOpenProgress === 0.0) {
-                                trayOverflowAnim.stop();
-                                trayOverflowLayout.opacity = 0.0;
-                                trayOverflowLayout.scale = 0.85;
-                                trayOverflowTransform.y = 25;
+                        Repeater {
+                            model: ScriptModel {
+                                values: sysTrayRoot.unpinnedItems
                             }
-                        }
-                    }
 
-                    opacity: 0.0
-                    scale: 0.85
-                    transform: Translate {
-                        id: trayOverflowTransform
-                        y: 25
-                    }
-
-                    SequentialAnimation {
-                        id: trayOverflowAnim
-                        PauseAnimation { duration: 40 }
-                        ParallelAnimation {
-                            NumberAnimation { target: trayOverflowLayout; property: "opacity"; to: 1.0; duration: 300 }
-                            NumberAnimation { target: trayOverflowLayout; property: "scale"; to: 1.0; duration: 380; easing.type: Easing.OutBack }
-                            NumberAnimation { target: trayOverflowTransform; property: "y"; to: 0; duration: 380; easing.type: Easing.OutCubic }
-                        }
-                    }
-
-                    Repeater {
-                        model: ScriptModel {
-                            values: sysTrayRoot.unpinnedItems
-                        }
-
-                        delegate: SysTrayItem {
-                            required property SystemTrayItem modelData
-                            item: modelData
-                            Layout.fillHeight: !sysTrayRoot.vertical
-                            Layout.fillWidth: sysTrayRoot.vertical
-                            onMenuClosed: sysTrayRoot.releaseFocus()
-                            onMenuOpened: qsWindow => sysTrayRoot.setExtraWindowAndGrabFocus(qsWindow)
+                            delegate: SysTrayItem {
+                                required property SystemTrayItem modelData
+                                item: modelData
+                                Layout.fillHeight: !sysTrayRoot.vertical
+                                Layout.fillWidth: sysTrayRoot.vertical
+                                onMenuClosed: sysTrayRoot.releaseFocus()
+                                onMenuOpened: qsWindow => sysTrayRoot.setExtraWindowAndGrabFocus(qsWindow)
+                            }
                         }
                     }
                 }

@@ -169,6 +169,10 @@ const callbacks = {
         
         if (command === 'get') {
             print(modeName);
+            const supported = ['off', 'transparency'];
+            if (modelDataLoaded?.features?.adaptiveNoiseControl) supported.push('adaptive');
+            supported.push('anc');
+            print(`MODES:${supported.join(',')}`);
             isFinished = true;
             GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
                 cleanupAndExit(0);
@@ -419,6 +423,14 @@ async function main() {
         modalias = bluezDeviceProxy.Modalias || '';
     }
 
+    // Only talk to a link that is already up. ConnectProfile on a disconnected device pages it and opens a
+    // control-only link with no audio, which drops once we close it and sends the shell into a reconnect loop.
+    if (!bluezDeviceProxy.Connected || !bluezDeviceProxy.ServicesResolved) {
+        console.error("Device is not connected; skipping.");
+        cleanupAndExit(2);
+        return;
+    }
+
     console.log(`Device Name: "${name}"`);
     console.log(`Device UUIDs: ${uuids.join(', ')}`);
     console.log(`Device Modalias: ${modalias}`);
@@ -474,6 +486,7 @@ async function main() {
         targetProfile = { type: 'galaxyBuds', uuid: '00001101-0000-1000-8000-00805f9b34fb' };
         SocketClass = GalaxyBudsSocket;
         modelData = GalaxyBudsModelList.find(m => m.modelId === (samsungModelId || 7));
+        modelDataLoaded = modelData;
         console.log(`Device matched: Samsung Galaxy Buds (${modelData ? modelData.name : 'FE'})!`);
     }
 

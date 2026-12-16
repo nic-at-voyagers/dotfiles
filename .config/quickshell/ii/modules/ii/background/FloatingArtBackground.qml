@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Effects
-import Qt5Compat.GraphicalEffects
 import qs
 import qs.modules.common
 import qs.modules.common.widgets
@@ -21,7 +20,7 @@ Item {
     readonly property bool verticalParallax: (Config.options.background.parallax.autoVertical && wallpaperHeight > wallpaperWidth) || Config.options.background.parallax.vertical
 
     property real parallaxX: {
-        const sidebar = (GlobalStates.effectiveRightOpen - GlobalStates.effectiveLeftOpen) * parallaxStrength
+        const sidebar = (GlobalStates.effectiveRightParallaxProgress - GlobalStates.effectiveLeftParallaxProgress) * parallaxStrength
         const ws = verticalParallax ? 0 : (workspaceNorm - 0.5) * -2 * workspaceParallaxStrength
         return sidebar + ws
     }
@@ -29,35 +28,28 @@ Item {
         return verticalParallax ? (workspaceNorm - 0.5) * -2 * workspaceParallaxStrength : 0
     }
 
-    // using normal animations feels too flat
     Behavior on parallaxX {
+        // The sidebar share is already animated on the parallax clock; smoothing it again lags.
+        enabled: !GlobalStates.sidebarParallaxAnimating
         NumberAnimation { duration: 600; easing.type: Easing.OutCubic }
     }
     Behavior on parallaxY {
         NumberAnimation { duration: 600; easing.type: Easing.OutCubic }
     }
 
-    GaussianBlur {
-        id: blurEffect
-        anchors.fill: parent
-        source: img
-        radius: Config.options.background.mediaMode.backgroundBlurRadius
-        samples: radius * 2 + 1
-        visible: false
-    }
-
     TransitionImage {
         id: img
         anchors.fill: parent
         imageSource: root.artFilePath
-        visible: false
 
-        Rectangle { anchors.fill: parent; color: root.overlayColor }
-    }
+        layer.enabled: (Config.options.background?.mediaMode?.backgroundBlurRadius ?? 0) > 0
+        layer.effect: MultiEffect {
+            blurEnabled: true
+            blurMax: 128
+            blur: Math.min(Config.options.background.mediaMode.backgroundBlurRadius / 128.0, 1.0)
+        }
 
-    // Moving the transform to a separate item to cache the blur effect and not have it re-render every frame
-    Item {
-        anchors.fill: parent
+        sourceSize: Qt.size(width > 0 ? Math.round(width / 4) : 480, height > 0 ? Math.round(height / 4) : 270)
 
         transform: [
             Scale {
@@ -67,12 +59,6 @@ Item {
             Translate { id: floatTranslate },
             Translate { id: parallaxTranslate; x: -root.parallaxX; y: root.parallaxY }
         ]
-
-        ShaderEffectSource {
-            anchors.fill: parent
-            sourceItem: blurEffect
-            live: true
-        }
 
         AxisAnimation {
             speed: root.animationSpeedScale
@@ -84,22 +70,30 @@ Item {
         AxisAnimation {
             speed: root.animationSpeedScale
             axis: "y"
-            frames: [20, -50,  30, -30,  20]
+            frames: [20, -50,  30, -30, 20]
             times:  [20000, 14000, 19000, 14500]
         }
     }
 
+    Rectangle {
+        anchors.fill: parent
+        color: root.overlayColor
+    }
+
     component AxisAnimation: SequentialAnimation {
         required property string axis
-        required property var frames
-        required property var times
+        required property var frames 
+        required property var times 
         required property var speed
 
         loops: Animation.Infinite
         running: root.animationEnabled
 
-        onSpeedChanged: { // to instantly update the speed, it waits for the full animation to end to take effect otherwise
-            if (running) restart()
+        onSpeedChanged: {
+            running = false
+            Qt.callLater (() => {
+                running = root.animationEnabled
+            })
         }
 
         NumberAnimation { target: floatTranslate; property: axis; from: frames[0]; to: frames[1]; duration: times[0] / speed; easing.type: Easing.InOutSine }

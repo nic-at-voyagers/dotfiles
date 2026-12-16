@@ -132,6 +132,7 @@ local function detect_include_block(lines)
 	local depth = 0
 	local start_idx, end_idx
 	local items = {}
+	local comments = {}
 	local started = false
 
 	for i = 1, #lines do
@@ -157,7 +158,13 @@ local function detect_include_block(lines)
 			if inc then
 				end_idx = i
 				items[#items + 1] = { inc = inc }
-			elseif is_blank(line) or is_comment(line) then
+			elseif is_comment(line) then
+				end_idx = i
+				comments[#comments + 1] = {
+					offset = i - start_idx,
+					text = line,
+				}
+			elseif is_blank(line) then
 				end_idx = i
 			else
 				break
@@ -176,6 +183,7 @@ local function detect_include_block(lines)
 		start_idx = start_idx,
 		end_idx = end_idx,
 		include_items = items,
+		comments = comments,
 	}
 end
 
@@ -190,7 +198,7 @@ local function normalize_include(kind, path)
 	return '#include "' .. path .. '"'
 end
 
-local function format_block(bufnr, include_items)
+local function format_block(bufnr, include_items, comments)
 	local angle_std, angle_third, quoted = {}, {}, {}
 	local seen = {}
 
@@ -272,6 +280,16 @@ local function format_block(bufnr, include_items)
 		end
 	end
 
+	-- Re-insert comments at their original offset within the block.
+	-- Insert in reverse order so earlier offsets stay correct.
+	table.sort(comments or {}, function(a, b)
+		return a.offset > b.offset
+	end)
+	for _, c in ipairs(comments or {}) do
+		local pos = math.min(c.offset + 1, #out + 1)
+		table.insert(out, pos, c.text)
+	end
+
 	return out
 end
 
@@ -292,7 +310,7 @@ function M.format(bufnr)
 	local block = detect_include_block(lines)
 	if not block then return end
 
-	local formatted = format_block(bufnr, block.include_items)
+	local formatted = format_block(bufnr, block.include_items, block.comments)
 
 	local after = lines[block.end_idx + 1]
 	if after and not is_blank(after) then

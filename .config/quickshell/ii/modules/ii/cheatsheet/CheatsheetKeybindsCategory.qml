@@ -1,221 +1,277 @@
 pragma ComponentBehavior: Bound
 
-import qs.services
 import qs.modules.common
-import qs.modules.common.functions
 import qs.modules.common.widgets
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 
-// Notes:
-// We deal with keybinds being numbered 1, 2, etc by discarding 2+, keeping 1 and replacing it with a generic "<Number>"
-Column {
+Rectangle {
     id: root
-    required property string categoryName
-    readonly property bool isCategorized: categoryName?.length > 0
-    property int maxBindWidth: 0
-    property real columnSpacing: 40
-    property real titleSpacing: 7
 
-    // Excellent symbol explaination and source :
-    // http://xahlee.info/comp/unicode_computing_symbols.html
-    // https://www.nerdfonts.com/cheat-sheet
-    property var macSymbolMap: ({
-        "Ctrl": "󰘴",
-        "Alt": "󰘵",
-        "Shift": "󰘶",
-        "Space": "󱁐",
-        "Tab": "↹",
-        "Equal": "󰇼",
-        "Minus": "",
-        "Print": "",
-        "BackSpace": "󰭜",
-        "Delete": "⌦",
-        "Return": "󰌑",
-        "Period": ".",
-        "Escape": "⎋"
-      })
-    property var functionSymbolMap: ({
-        "F1":  "󱊫",
-        "F2":  "󱊬",
-        "F3":  "󱊭",
-        "F4":  "󱊮",
-        "F5":  "󱊯",
-        "F6":  "󱊰",
-        "F7":  "󱊱",
-        "F8":  "󱊲",
-        "F9":  "󱊳",
-        "F10": "󱊴",
-        "F11": "󱊵",
-        "F12": "󱊶",
-    })
+    required property var sectionData
+    required property int sectionIndex
+    required property var cheatsheetRoot
+    required property real cardWidth
 
-    property var mouseSymbolMap: ({
-        "mouse_up": "󱕐",
-        "mouse_down": "󱕑",
-        "mouse:272": "L󰍽",
-        "mouse:273": "R󰍽",
-        "Scroll ↑/↓": "󱕒",
-        "Page_↑/↓": "⇞/⇟",
-    })
+    property bool bypassFilter: false
 
-    property var keyBlacklist: ["SUPER_L", "SUPER_R"]
-    property var keySubstitutions: Object.assign({
-        "Super": "",
-        "mouse_up": "Scroll ↓",    // ikr, weird
-        "mouse_down": "Scroll ↑",  // trust me bro
-        "mouse:272": "LMB",
-        "mouse:273": "RMB",
-        "mouse:275": "MouseBack",
-        "Slash": "/",
-        "Hash": "#",
-        "Return": "Enter",
-        // "Shift": "",
-      },
-      !!Config.options.cheatsheet.superKey ? {
-          "Super": Config.options.cheatsheet.superKey,
-      }: {},
-      Config.options.cheatsheet.useMacSymbol ? macSymbolMap : {},
-      Config.options.cheatsheet.useFnSymbol ? functionSymbolMap : {},
-      Config.options.cheatsheet.useMouseSymbol ? mouseSymbolMap : {},
-    )
+    readonly property string iconName: cheatsheetRoot.categoryIcons[sectionData.name] ?? "keyboard"
+    readonly property string shapeName: cheatsheetRoot.sectionShapes[sectionIndex % cheatsheetRoot.sectionShapes.length]
 
-    function modMaskToStringList(modMask: int): list<string> {
-        var list = [];
-        // Funny mathematical order but we wanna have this natural user-facing order
-        if (modMask & (1 << 2)) { list.push("Ctrl"); }
-        if (modMask & (1 << 6)) { list.push("Super"); }
-        if (modMask & (1 << 0)) { list.push("Shift"); }
-        if (modMask & (1 << 3)) { list.push("Alt"); }
-        if (modMask & (1 << 1)) { list.push("Caps"); }
-        if (modMask & (1 << 4)) { list.push("Mod2"); }
-        if (modMask & (1 << 5)) { list.push("Mod3"); }
-        if (modMask & (1 << 7)) { list.push("Mod5"); }
-        return list;
-    }
+    readonly property int defaultCount: sectionData.defaultCount ?? sectionData.keybinds.length
+    readonly property var defaultKeybinds: sectionData.keybinds.slice(0, defaultCount)
+    readonly property var customKeybinds: sectionData.keybinds.slice(defaultCount)
 
-    visible: repeater.model.length > 0
-    spacing: titleSpacing
-
-    StyledText {
-        text: root.isCategorized ? root.categoryName : "Uncategorized"
-        font.pixelSize: Appearance.font.pixelSize.title
-    }
-
-    function hasDescription(bind) {
-        return bind.description?.length > 0;
-    }
-
-    function isCategory(bind, categoryName) {
-        return bind.description.substring(0, bind.description.indexOf(":")) === categoryName;
-    }
-
-    function isUncategorized(bind) {
-        return bind.description.indexOf(":") === -1;
-    }
-
-    function containsNonFirstRepetitive(bind) {
-        const key = bind.key;
-        if (key.includes("mouse") || key.includes("page")) return false;
-        // Contains non-1 number
-        if (/\d/.test(key) && !key.includes("1")) return true;
-        // Contains non-left direction
-        if (/^(right|up|down)\b/i.test(key)) return true;
+    function listHasMatches(kbs) {
+        if (bypassFilter || cheatsheetRoot.filter === "") return kbs.length > 0;
+        for (let i = 0; i < kbs.length; i++) {
+            if (cheatsheetRoot.bindMatches(kbs[i], sectionData.name)) return true;
+        }
         return false;
     }
 
-    function containsFirstRepetitive(bind) {
-        const key = bind.key;
-        return key.includes("1") || /left/i.test(key);
+    readonly property bool hasDefaultMatches: listHasMatches(defaultKeybinds)
+    readonly property bool hasCustomMatches: listHasMatches(customKeybinds)
+    readonly property bool hasMatches: hasDefaultMatches || hasCustomMatches
+    readonly property bool showSourceSplit: hasDefaultMatches && hasCustomMatches
+
+    visible: hasMatches || opacity > 0
+    opacity: hasMatches ? 1.0 : 0.0
+    clip: true
+
+    width: cardWidth
+    height: hasMatches ? implicitHeight : 0
+    implicitHeight: hasMatches ? (cardContent.implicitHeight + cheatsheetRoot.cardPadding * 2) : 0
+
+    color: Appearance.colors.colLayer4
+    radius: Appearance.rounding.large
+
+    transform: Translate {
+        id: cardFlyInTrans
+        y: 20
     }
 
-    function transformKey(key) {
-        const replaced = root.keySubstitutions[key] || key;
-        const denumbered = replaced.replace("1", "<Number>");
-        const dedirectioned = denumbered.replace("Left", "<Direction>");
-        return dedirectioned;
+    Component.onCompleted: {
+        entryTimer.start();
     }
 
-    function transformDescription(bind, categoryName) {
-        const description = bind.description
-        const regex = new RegExp("\\s*" + categoryName + "\\s*:\\s*");
-        const decategorized = description.replace(regex, "");
-        if (!containsFirstRepetitive(bind)) return decategorized;
-        const denumbered = decategorized.replace("1", "<Number>");
-        const dedirectioned = denumbered.replace(/ \b(left|right|up|down)\b/i, " <Direction>");
-        return dedirectioned;
-    }
-
-    Column {
-        spacing: 4
-        Repeater {
-            id: repeater
-            model: {
-                if (!root.isCategorized) {
-                    return HyprlandKeybinds.keybinds.filter(bind => root.hasDescription(bind) && root.isUncategorized(bind) && !root.containsNonFirstRepetitive(bind));
-                }
-                return HyprlandKeybinds.keybinds.filter(bind => root.hasDescription(bind) && root.isCategory(bind, root.categoryName) && !root.containsNonFirstRepetitive(bind));
-            }
-            delegate: BindLine {
-                required property var modelData
-                keyData: modelData
-                categoryName: root.categoryName
-            }
+    Timer {
+        id: entryTimer
+        // The last card lands with the tab's own fade-in (~460 ms) rather
+        // than 700 ms after the page was ready.
+        interval: Math.min(sectionIndex * 20, 160)
+        repeat: false
+        onTriggered: {
+            entryAnim.start();
         }
     }
 
-    component BindLine: Row {
-        id: bindLine
-        required property var keyData
-        property string categoryName: ""
+    ParallelAnimation {
+        id: entryAnim
+        NumberAnimation {
+            target: cardFlyInTrans
+            property: "y"
+            to: 0
+            duration: 300
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    Behavior on opacity {
+        NumberAnimation {
+            duration: 180
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Appearance.animationCurves.emphasized
+        }
+    }
+    Behavior on height {
+        NumberAnimation {
+            duration: 180
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: Appearance.animationCurves.emphasized
+        }
+    }
+
+    component KeyChip: Rectangle {
+        id: chipRoot
+        property string chipText
+        property color textColor: Appearance.colors.colOnSurface
+        property color bgColor: Appearance.colors.colSurfaceContainerLow
+
+        implicitWidth: chipLabel.implicitWidth + 16
+        implicitHeight: chipLabel.implicitHeight + 10
+        radius: Appearance.rounding.small
+        color: bgColor
+
+        StyledText {
+            id: chipLabel
+            anchors.centerIn: parent
+            text: chipRoot.chipText
+            font.family: Appearance.font.family.monospace
+            font.pixelSize: Config.options.cheatsheet.fontSize.key
+            font.weight: Font.Bold
+            color: chipRoot.textColor
+        }
+    }
+
+    component KeybindRow: Row {
+        id: bindRow
+        required property var modelData
+        readonly property bool matches: root.bypassFilter || cheatsheetRoot.bindMatches(bindRow.modelData, root.sectionData.name)
+
+        spacing: 12
+        height: matches ? implicitHeight : 0
+        opacity: matches ? 1.0 : 0.0
+        visible: matches || opacity > 0
+        clip: true
+
+        Behavior on height {
+            NumberAnimation {
+                duration: 180
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Appearance.animationCurves.emphasized
+            }
+        }
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 180
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Appearance.animationCurves.emphasized
+            }
+        }
 
         Row {
-            spacing: 16
-            Row {
-                id: modRow
-                Component.onCompleted: root.maxBindWidth = Math.max(root.maxBindWidth, implicitWidth)
-                width: root.maxBindWidth
-                spacing: 4
-                Repeater {
-                    model: {
-                        const modList = root.modMaskToStringList(bindLine.keyData.modmask).map(mod => root.keySubstitutions[mod] || mod)
-                        if (modList.length == 0) return []
-                        if (Config.options.cheatsheet.splitButtons) return modList;
-                        return [modList.join(" ")]
+            spacing: 4
+            Repeater {
+                model: bindRow.modelData.mods
+                delegate: Row {
+                    required property var modelData
+                    required property int index
+                    spacing: 4
+
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: Config.options.cheatsheet.splitButtons && index > 0
+                        text: "+"
+                        font.family: Appearance.font.family.monospace
+                        font.pixelSize: Config.options.cheatsheet.fontSize.key
+                        font.weight: Font.Bold
+                        color: Appearance.colors.colPrimary
                     }
-                    delegate: KeyboardKey {
-                        required property var modelData
-                        key: root.transformKey(modelData)
-                        pixelSize: Config.options.cheatsheet.fontSize.key
+                    KeyChip {
+                        chipText: cheatsheetRoot.keySubstitutions[modelData] || modelData
+                        bgColor: Appearance.colors.colSurfaceContainerLow
+                        textColor: Appearance.colors.colOnSurface
                     }
-                }
-                StyledText {
-                    id: keybindPlus
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: !keyBlacklist.includes(bindLine.keyData.key) && bindLine.keyData.modmask > 0
-                    text: "+"
-                }
-                KeyboardKey {
-                    id: keybindKey
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: !keyBlacklist.includes(bindLine.keyData.key)
-                    key: root.transformKey(bindLine.keyData.key)
-                    pixelSize: Config.options.cheatsheet.fontSize.key
-                    color: Appearance.colors.colOnLayer0
                 }
             }
-            Item {
+            StyledText {
                 anchors.verticalCenter: parent.verticalCenter
-                implicitWidth: commentText.implicitWidth + root.columnSpacing
-                implicitHeight: commentText.implicitHeight
-                StyledText {
-                    id: commentText
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: parent.left
-                    font.pixelSize: Config.options.cheatsheet.fontSize.comment || Appearance.font.pixelSize.smaller
-                    text: root.transformDescription(bindLine.keyData, bindLine.categoryName)
+                visible: Config.options.cheatsheet.splitButtons && !cheatsheetRoot.keyBlacklist.includes(bindRow.modelData.key) && bindRow.modelData.mods.length > 0
+                text: "+"
+                font.family: Appearance.font.family.monospace
+                font.pixelSize: Config.options.cheatsheet.fontSize.key
+                font.weight: Font.Bold
+                color: Appearance.colors.colPrimary
+            }
+            KeyChip {
+                visible: Config.options.cheatsheet.splitButtons && !cheatsheetRoot.keyBlacklist.includes(bindRow.modelData.key)
+                chipText: cheatsheetRoot.keySubstitutions[bindRow.modelData.key] || bindRow.modelData.key
+                bgColor: Appearance.colors.colPrimary
+                textColor: Appearance.colors.colOnPrimary
+            }
+        }
+
+        StyledText {
+            anchors.verticalCenter: parent.verticalCenter
+            font.pixelSize: Config.options.cheatsheet.fontSize.comment || Appearance.font.pixelSize.smaller
+            color: Appearance.colors.colOnSurface
+            opacity: 0.7
+            // The section title already names the category; drop the "Utilities: " prefix.
+            text: (bindRow.modelData.comment || "").replace(/^[A-Z][A-Za-z]*: /, "")
+        }
+    }
+
+    Column {
+        id: cardContent
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: parent.top
+            margins: cheatsheetRoot.cardPadding
+        }
+        spacing: cheatsheetRoot.cardInnerSpacing
+
+        Row {
+            spacing: 10
+            anchors.left: parent.left
+            anchors.right: parent.right
+
+            MaterialShape {
+                shapeString: root.shapeName
+                implicitSize: 32
+                color: Appearance.colors.colPrimaryContainer
+
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: root.iconName
+                    iconSize: Appearance.font.pixelSize.normal
+                    fill: 1.0
+                    color: Appearance.colors.colOnPrimaryContainer
                 }
+            }
+
+            StyledText {
+                anchors.verticalCenter: parent.verticalCenter
+                font {
+                    family: Appearance.font.family.title
+                    pixelSize: Appearance.font.pixelSize.title
+                    weight: Font.Bold
+                }
+                color: Appearance.colors.colOnSurface
+                text: root.sectionData.name || "Keybinds"
+            }
+        }
+
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 1
+            radius: 1
+            color: Appearance.colors.colOutlineVariant
+            opacity: 0.3
+        }
+
+        Column {
+            spacing: cheatsheetRoot.cardBindSpacing
+            anchors.left: parent.left
+            anchors.right: parent.right
+
+            Repeater {
+                model: root.defaultKeybinds
+                delegate: KeybindRow {}
+            }
+
+            Item {
+                visible: root.showSourceSplit
+                height: visible ? 9 : 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 1
+                    radius: 1
+                    color: Appearance.colors.colOutlineVariant
+                    opacity: 0.45
+                }
+            }
+
+            Repeater {
+                model: root.customKeybinds
+                delegate: KeybindRow {}
             }
         }
     }

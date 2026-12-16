@@ -6,6 +6,7 @@ import Quickshell.Widgets
 import Qt5Compat.GraphicalEffects
 import qs.services
 import qs.modules.common
+import qs.modules.common.tray
 import qs.modules.common.widgets
 import qs.modules.common.functions
 
@@ -13,6 +14,13 @@ MouseArea {
     id: root
     required property SystemTrayItem item
     property bool targetMenuOpen: false
+    /**
+     * Whether to paint the item's own hover backdrop. A host that puts the item inside
+     * its own container — the island's tray card does — turns this off and drives the
+     * container's colour from `containsMouse`/`pressed` instead, so there is one shape
+     * under the pointer and not a pill inside a chip.
+     */
+    property bool hoverBackground: true
 
     property real dragStartX: 0
     property real dragStartY: 0
@@ -25,9 +33,9 @@ MouseArea {
         anchors.centerIn: parent
         width: parent.width + 12
         height: parent.height + 12
-        visible: root.containsMouse || root.pressed
+        visible: root.hoverBackground && (root.containsMouse || root.pressed)
         color: Appearance.colors.colLayer1Hover
-        radius: Config.options.bar.barGroupStyle === 0 ? Appearance.rounding.full : (Config.options.bar.barGroupStyle === 1 ? Appearance.rounding.windowRounding : Appearance.rounding.small)
+        radius: (typeof rootItem !== "undefined" ? rootItem.groupStyle : Config.options.bar.barGroupStyle) === 0 ? Appearance.rounding.full : ((typeof rootItem !== "undefined" ? rootItem.groupStyle : Config.options.bar.barGroupStyle) === 1 ? Appearance.rounding.windowRounding : Appearance.rounding.small)
         z: -1
     }
 
@@ -122,14 +130,14 @@ MouseArea {
 
                 var gap = Appearance.sizes.elevationMargin;
                 var pos = root.mapToItem(null, 0, 0);
-                if (Config.options.bar.vertical) {
-                    menuWindow.anchor.rect = Qt.rect(Config.options.bar.bottom ? pos.x - gap : pos.x + gap, pos.y, root.width, root.height);
-                    menuWindow.anchor.edges = Config.options.bar.bottom ? (Edges.Left | Edges.Middle) : (Edges.Right | Edges.Middle);
-                    menuWindow.anchor.gravity = Config.options.bar.bottom ? Edges.Left : Edges.Right;
+                if (BarPlacement.vertical) {
+                    menuWindow.anchor.rect = Qt.rect(BarPlacement.bottom ? pos.x - gap : pos.x + gap, pos.y, root.width, root.height);
+                    menuWindow.anchor.edges = BarPlacement.bottom ? (Edges.Left | Edges.Middle) : (Edges.Right | Edges.Middle);
+                    menuWindow.anchor.gravity = BarPlacement.bottom ? Edges.Left : Edges.Right;
                 } else {
-                    menuWindow.anchor.rect = Qt.rect(pos.x, Config.options.bar.bottom ? pos.y - gap : pos.y + gap, root.width, root.height);
-                    menuWindow.anchor.edges = Config.options.bar.bottom ? (Edges.Top | Edges.Center) : (Edges.Bottom | Edges.Center);
-                    menuWindow.anchor.gravity = Config.options.bar.bottom ? Edges.Top : Edges.Bottom;
+                    menuWindow.anchor.rect = Qt.rect(pos.x, BarPlacement.bottom ? pos.y - gap : pos.y + gap, root.width, root.height);
+                    menuWindow.anchor.edges = BarPlacement.bottom ? (Edges.Top | Edges.Center) : (Edges.Bottom | Edges.Center);
+                    menuWindow.anchor.gravity = BarPlacement.bottom ? Edges.Top : Edges.Bottom;
                 }
 
                 menuWindow.open();
@@ -198,6 +206,6 @@ MouseArea {
         id: tooltip
         extraVisibleCondition: root.containsMouse && !root.suppressTooltip && !menu.active
         alternativeVisibleCondition: extraVisibleCondition
-        anchorEdges: (!Config.options.bar.bottom && !Config.options.bar.vertical) ? Edges.Bottom : Edges.Top
+        anchorEdges: (!BarPlacement.bottom && !BarPlacement.vertical) ? Edges.Bottom : Edges.Top
     }
 }

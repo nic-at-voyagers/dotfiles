@@ -37,10 +37,10 @@ AbstractBackgroundWidget {
     readonly property color subTextColor: WidgetColorScheme.subtextColorOnBg
     readonly property color accentColor: WidgetColorScheme.accentColor
 
-    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "center" || root.lockBehavior === "lockOnly"
+    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "custom" || root.lockBehavior === "center" || root.lockBehavior === "lockOnly"
     opacity: {
-        if (root.lockBehavior === "lockOnly") return GlobalStates.screenLocked ? 1 : 0;
-        if (GlobalStates.screenLocked && !visibleWhenLocked) return 0;
+        if (root.lockBehavior === "lockOnly") return root.lockLookHere ? 1 : 0;
+        if (root.lockLookHere && !visibleWhenLocked) return 0;
         return 1;
     }
 
@@ -53,7 +53,7 @@ AbstractBackgroundWidget {
     Rectangle {
         id: cardBackground
         anchors.fill: parent
-        color: root.bgColor
+        color: WidgetColorScheme.tintBackground(root.bgColor)
         radius: Appearance.rounding.large
         clip: true
 

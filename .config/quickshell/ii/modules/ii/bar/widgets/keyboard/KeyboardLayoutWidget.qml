@@ -22,7 +22,11 @@ MouseArea {
     implicitWidth: visible ? rowLoader.item?.implicitWidth + (root.isMaterial ? 0 : 16) : 0
     implicitHeight: visible ? Appearance.sizes.baseBarHeight : 0
 
-    hoverEnabled: !Config.options.bar.tooltips.clickToShow
+    hoverEnabled: !BarInteraction.clickToShow
+
+    // Click-to-show gives the left click to the popup; cycling moves to the right button.
+    readonly property bool rightClickCycles: BarInteraction.cycleOnRightClick
+    acceptedButtons: rightClickCycles ? (Qt.LeftButton | Qt.RightButton) : Qt.LeftButton
 
     function abbreviateLayoutCode(fullCode) {
         if (!fullCode)
@@ -39,7 +43,9 @@ MouseArea {
         command: ["bash", "-c", "hyprctl switchxkblayout all next"]
     }
 
-    onClicked: {
+    onClicked: mouse => {
+        if (mouse.button !== (rightClickCycles ? Qt.RightButton : Qt.LeftButton))
+            return;
         if (hasMultipleLayouts) {
             switchProc.running = false;
             switchProc.running = true;
@@ -67,7 +73,7 @@ MouseArea {
                     color: Appearance.colors.colOnLayer1
                 }
 
-                StyledText {
+                AnimatedStyledText {
                     text: root.abbreviateLayoutCode(HyprlandXkb.currentLayoutCode).replace(/\n/g, ' ')
                     font.pixelSize: Appearance.font.pixelSize.small
                     font.family: Appearance.font.family.title
@@ -119,7 +125,7 @@ MouseArea {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.verticalCenterOffset: 1
 
-                        StyledText {
+                        AnimatedStyledText {
                             id: keyboardText
                             anchors.centerIn: parent
                             color: Config.options.bar.keyboardLayout.swapPrimaryWithSecondary
@@ -142,8 +148,12 @@ MouseArea {
         }
     }
 
-    KeyboardLayoutPopup {
-        id: popup
-        hoverTarget: root
+    // Lazy: popup controller is only built on approach (same as ExpressiveSports).
+    PopupLoader {
+        active: BarInteraction.enablePopups
+            && (BarInteraction.clickToShow || root.containsMouse || held)
+        sourceComponent: KeyboardLayoutPopup {
+            hoverTarget: root
+        }
     }
 }

@@ -156,7 +156,7 @@ Singleton {
         root._lastPlayed[category] = now;
         // Volume blips restart a dedicated player: rapid changes cut the
         // previous tick short instead of stacking overlapping ones.
-        root._playUrl(url, category === "volumeChange" ? blipPlayer : null);
+        root._playUrl(url, category === "volumeChange" ? "blip" : "");
     }
 
     function playEventFile(category, path) {
@@ -167,24 +167,32 @@ Singleton {
 
     function preview(themeId, events) {
         const url = root.resolve(events, themeId, true);
-        if (url !== "") root._playUrl(url, previewPlayer);
+        if (url !== "") root._playUrl(url, "preview");
     }
 
     function previewFile(path) {
         if (!path) return;
-        root._playUrl(path.startsWith("file://") ? path : "file://" + path, previewPlayer);
+        root._playUrl(path.startsWith("file://") ? path : "file://" + path, "preview");
     }
 
     property int _poolIndex: 0
-    function _playUrl(url, dedicatedPlayer) {
-        let player = dedicatedPlayer;
+    // Reduced from 8000 to 3000: the QtMultimedia backend (ffmpeg + libpulse/PipeWire + VA-API)
+    // keeps 80-100 MB resident while any MediaPlayer exists. 3s is enough to cover
+    // rapid consecutive sounds (notification bursts) without holding the backend idle.
+    readonly property int playersIdleUnloadMs: 3000
+    function _playUrl(url, dedicatedPlayerName) {
+        const players = root._ensurePlayers();
+        let player = dedicatedPlayerName === "blip" ? players.blipPlayer : (dedicatedPlayerName === "preview" ? players.previewPlayer : null);
         if (!player) {
-            player = playerPool[root._poolIndex];
-            root._poolIndex = (root._poolIndex + 1) % playerPool.length;
+            player = players.pool[root._poolIndex];
+            root._poolIndex = (root._poolIndex + 1) % players.pool.length;
         }
         player.stop();
         player.source = url;
         player.play();
+        // Keep a short safety timeout for decode failures, but let playback
+        // state changes cancel it for long custom notification sounds.
+        playersUnloadTimer.restart();
     }
 
     // Continuous ring for alarms; bypasses the master switch on purpose:
@@ -193,67 +201,144 @@ Singleton {
     function startLoop(category, events, fadeSeconds) {
         const url = root._customUrl(category) || root.resolve(events);
         if (url === "") return;
-        loopFadeAnim.stop();
-        loopPlayer.stop();
-        loopPlayer.volumeScale = 1;
+        const players = root._ensurePlayers();
+        playersUnloadTimer.stop();
+        players.loopFadeAnim.stop();
+        players.loopPlayer.stop();
+        players.loopPlayer.volumeScale = 1;
         if (fadeSeconds > 0) {
-            loopPlayer.volumeScale = 0;
-            loopFadeAnim.duration = fadeSeconds * 1000;
-            loopFadeAnim.start();
+            players.loopPlayer.volumeScale = 0;
+            players.loopFadeAnim.duration = fadeSeconds * 1000;
+            players.loopFadeAnim.start();
         }
-        loopPlayer.source = url;
-        loopPlayer.play();
+        players.loopPlayer.source = url;
+        players.loopPlayer.play();
     }
 
     function stopLoop() {
-        loopFadeAnim.stop();
-        loopPlayer.stop();
+        // Nothing can be looping if the pool was never built.
+        if (!playersLoader.item) return;
+        playersLoader.item.loopFadeAnim.stop();
+        playersLoader.item.loopPlayer.stop();
+        playersUnloadTimer.restart();
     }
 
-    MediaDevices {
-        id: mediaDevices
-    }
-
+    // Instantiating MediaPlayer/MediaDevices links QtMultimedia's backend — ffmpeg, VA-API and
+    // libpulse — and starts an audio thread, none of which is needed until a sound actually
+    // plays. Keep the pool lazy and tear it down after a quiet period; event sounds are short
+    // and the next playback simply rebuilds the small pool.
     component EventPlayer: MediaPlayer {
         id: eventPlayer
 
         property real volumeScale: 1
+        required property var outputDevice
+
+        onPlaybackStateChanged: root._handlePlayerStateChanged(eventPlayer)
 
         audioOutput: AudioOutput {
             // Explicitly follow the system default so event sounds move with
             // output switches instead of sticking to the device at creation.
-            device: mediaDevices.defaultAudioOutput
+            device: eventPlayer.outputDevice
             volume: root.volume * eventPlayer.volumeScale
         }
     }
 
-    readonly property list<MediaPlayer> playerPool: [player0, player1, player2]
-    EventPlayer { id: player0 }
-    EventPlayer { id: player1 }
-    EventPlayer { id: player2 }
+    component SoundPlayers: Item {
+        readonly property list<MediaPlayer> pool: [player0, player1]
+        readonly property list<MediaPlayer> allPlayers: [player0, player1, blip, preview, loop]
+        readonly property MediaPlayer blipPlayer: blip
+        readonly property MediaPlayer previewPlayer: preview
+        readonly property MediaPlayer loopPlayer: loop
+        readonly property NumberAnimation loopFadeAnim: loopFade
 
-    EventPlayer { id: blipPlayer }
+        function stopAll() {
+            loopFade.stop();
+            player0.stop();
+            player1.stop();
+            blip.stop();
+            preview.stop();
+            loop.stop();
+        }
 
-    EventPlayer {
-        id: previewPlayer
+        MediaDevices {
+            id: mediaDevices
+        }
 
-        // Sub-150ms samples (like FreeDesktop's 67ms volume tick) are nearly
-        // imperceptible as a one-shot preview — repeat them a few times.
-        onDurationChanged: loops = (duration > 0 && duration < 150) ? 3 : 1
+        EventPlayer { id: player0; outputDevice: mediaDevices.defaultAudioOutput }
+        EventPlayer { id: player1; outputDevice: mediaDevices.defaultAudioOutput }
+
+        EventPlayer { id: blip; outputDevice: mediaDevices.defaultAudioOutput }
+
+        EventPlayer {
+            id: preview
+            outputDevice: mediaDevices.defaultAudioOutput
+
+            // Sub-150ms samples (like FreeDesktop's 67ms volume tick) are nearly
+            // imperceptible as a one-shot preview — repeat them a few times.
+            onDurationChanged: loops = (duration > 0 && duration < 150) ? 3 : 1
+        }
+
+        EventPlayer {
+            id: loop
+            outputDevice: mediaDevices.defaultAudioOutput
+            loops: MediaPlayer.Infinite
+        }
+
+        NumberAnimation {
+            id: loopFade
+            target: loop
+            property: "volumeScale"
+            from: 0
+            to: 1
+            easing.type: Easing.InQuad
+        }
     }
 
-    EventPlayer {
-        id: loopPlayer
-        loops: MediaPlayer.Infinite
+    Loader {
+        id: playersLoader
+        active: false
+        sourceComponent: SoundPlayers {}
     }
 
-    NumberAnimation {
-        id: loopFadeAnim
-        target: loopPlayer
-        property: "volumeScale"
-        from: 0
-        to: 1
-        easing.type: Easing.InQuad
+    Timer {
+        id: playersUnloadTimer
+        interval: root.playersIdleUnloadMs
+        repeat: false
+        onTriggered: root._releasePlayers()
+    }
+
+    function _ensurePlayers() {
+        playersUnloadTimer.stop();
+        playersLoader.active = true;
+        return playersLoader.item;
+    }
+
+    function _handlePlayerStateChanged(player) {
+        if (!playersLoader.item)
+            return;
+        if (player.playbackState === MediaPlayer.PlayingState) {
+            playersUnloadTimer.stop();
+            return;
+        }
+        root._schedulePlayersUnload();
+    }
+
+    function _schedulePlayersUnload() {
+        const players = playersLoader.item;
+        if (!players)
+            return;
+        const active = Array.from(players.allPlayers)
+            .some(player => player.playbackState === MediaPlayer.PlayingState);
+        if (!active)
+            playersUnloadTimer.restart();
+    }
+
+    function _releasePlayers() {
+        if (!playersLoader.item)
+            return;
+        playersLoader.item.stopAll();
+        playersLoader.active = false;
+        root._poolIndex = 0;
     }
 
     // Screen lock/unlock. No mainstream theme ships screen-locked/unlocked

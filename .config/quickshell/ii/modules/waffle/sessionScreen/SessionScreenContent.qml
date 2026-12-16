@@ -52,16 +52,16 @@ Item {
                 Session.changePassword();
             }
             KeyNavigation.up: signOutButton
-            KeyNavigation.down: taskManagerButton
+            KeyNavigation.down: oledSaverButton
         }
 
         WSessionScreenTextButton {
-            id: taskManagerButton
+            id: oledSaverButton
             focus: true
-            text: Translation.tr("Task Manager")
+            text: Translation.tr("OLED Saver")
             onClicked: {
                 GlobalStates.sessionOpen = false;
-                Session.launchTaskManager();
+                GlobalStates.toggleOledSaver();
             }
             KeyNavigation.up: signOutButton
             KeyNavigation.down: cancelButton
@@ -74,7 +74,7 @@ Item {
             Layout.rightMargin: 5
             Layout.topMargin: 38
             onClicked: GlobalStates.sessionOpen = false
-            KeyNavigation.up: taskManagerButton
+            KeyNavigation.up: oledSaverButton
             KeyNavigation.down: powerButton
         }
     }

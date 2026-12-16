@@ -16,4 +16,10 @@ ListView {
             })]
     }
 
+    maximumFlickVelocity: 3500
+
+    TouchpadScrollHandler {
+        flickable: root
+    }
 }
+

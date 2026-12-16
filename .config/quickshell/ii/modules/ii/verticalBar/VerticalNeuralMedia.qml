@@ -25,16 +25,7 @@ MouseArea {
     readonly property bool playing: activePlayer ? activePlayer.playbackState === MprisPlaybackState.Playing : false
 
     readonly property string artUrl: MprisController.artUrl
-    readonly property bool isLocalArt: artUrl.startsWith("file://")
-    property string artDownloadLocation: Directories.coverArt
-    property string artFileName: Qt.md5(artUrl)
-    property string artFilePath: `${artDownloadLocation}/${artFileName}`
-    property bool artDownloaded: false
-    readonly property string artSource: {
-        if (!artUrl) return "";
-        if (isLocalArt) return artUrl;
-        return artDownloaded ? Qt.resolvedUrl(artFilePath) : artUrl;
-    }
+    readonly property string artSource: CoverArt.source(artUrl) || artUrl
 
     onHasTrackChanged: {
         if (typeof rootItem !== "undefined") {
@@ -42,10 +33,33 @@ MouseArea {
         }
     }
 
+    function updatePopupRect() {
+        if (root.visible && root.width > 0 && root.height > 0) {
+            var globalPos = root.mapToItem(null, 0, 0);
+            GlobalStates.mediaPopupRect = Qt.rect(globalPos.x, globalPos.y, root.width, root.height);
+        }
+    }
+
+    onVisibleChanged: if (visible) Qt.callLater(updatePopupRect)
+    onWidthChanged: if (visible) Qt.callLater(updatePopupRect)
+    onHeightChanged: if (visible) Qt.callLater(updatePopupRect)
+    onXChanged: if (visible) Qt.callLater(updatePopupRect)
+    onYChanged: if (visible) Qt.callLater(updatePopupRect)
+
+    Connections {
+        target: GlobalStates
+        function onMediaControlsOpenChanged() {
+            if (GlobalStates.mediaControlsOpen && root.visible) {
+                root.updatePopupRect();
+            }
+        }
+    }
+
     Component.onCompleted: {
         if (typeof rootItem !== "undefined") {
             rootItem.toggleVisible(hasTrack);
         }
+        Qt.callLater(updatePopupRect);
     }
 
     implicitWidth: hasTrack ? (Appearance.sizes.verticalBarWidth - 8) : 0
@@ -55,7 +69,7 @@ MouseArea {
 
     cursorShape: Qt.PointingHandCursor
     acceptedButtons: Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton | Qt.RightButton | Qt.LeftButton
-    hoverEnabled: !Config.options.bar.tooltips.clickToShow
+    hoverEnabled: !BarInteraction.clickToShow
     onEntered: {
         GlobalStates.setMediaWidgetHovered(true);
         if (hoverEnabled) {
@@ -90,28 +104,6 @@ MouseArea {
         else if (event.angleDelta.y < 0)
             MprisController.decrementVolume();
         event.accepted = true;
-    }
-
-    onArtFilePathChanged: {
-        if (!artUrl || artUrl.length === 0) {
-            artDownloaded = false;
-            return;
-        }
-        if (isLocalArt) {
-            artDownloaded = true;
-            return;
-        }
-        artDownloaded = false;
-        artDownloader.command = ["bash", "-c", `[ -f '${artFilePath}' ] || (mkdir -p '${artDownloadLocation}' && curl -4 -sSL '${artUrl}' -o '${artFilePath}.tmp' && mv '${artFilePath}.tmp' '${artFilePath}')`]
-        artDownloader.running = true;
-    }
-
-    Process {
-        id: artDownloader
-        running: false
-        onExited: {
-            artDownloaded = true;
-        }
     }
 
     Timer {
@@ -207,28 +199,27 @@ MouseArea {
             }
         }
 
-        Column {
-            id: visualizerColumn
-            anchors.centerIn: parent
-            spacing: root.barGap
+    }
 
-            Repeater {
-                model: 4
-                Rectangle {
-                    required property int index
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: root.getBarLength(index)
-                    height: root.barThickness
-                    radius: root.barThickness / 2
-                    color: Appearance.colors.colPrimary
+    // Visualizer bars kept OUTSIDE pillContainer's masked layer so a 30 Hz Cava
+    // sample no longer forces the whole pill FBO + OpacityMask to re-render each
+    // sample. Widths are applied straight from the sample (no per-bar Behavior),
+    // matching ModernVisualizerBar — at 30 Hz the sampling already is the motion,
+    // and a per-bar width tween only added retarget churn.
+    Column {
+        id: visualizerColumn
+        anchors.centerIn: parent
+        spacing: root.barGap
 
-                    Behavior on width {
-                        NumberAnimation {
-                            duration: 85
-                            easing.type: Easing.OutCubic
-                        }
-                    }
-                }
+        Repeater {
+            model: 4
+            Rectangle {
+                required property int index
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: root.getBarLength(index)
+                height: root.barThickness
+                radius: root.barThickness / 2
+                color: Appearance.colors.colPrimary
             }
         }
     }

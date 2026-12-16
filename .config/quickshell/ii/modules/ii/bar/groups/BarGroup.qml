@@ -11,47 +11,83 @@ Item {
     property real topPadding: padding
     property real bottomPadding: padding
 
-    readonly property bool hasVisibleChild: {
-        if (!gridLayout.children) return false;
-        for (let i = 0; i < gridLayout.children.length; i++) {
-            let child = gridLayout.children[i];
-            if (!child) continue;
-            let isVis = child.hasOwnProperty("item") ? (child.item && child.item.visible && child.visible) : child.visible;
-            if (isVis) return true;
-        }
-        return false;
-    }
+    implicitWidth: vertical
+        ? (gridLayout.implicitHeight > 0 ? Appearance.sizes.baseVerticalBarWidth : 0)
+        : (gridLayout.implicitWidth > 0 ? (gridLayout.implicitWidth + leftPadding + rightPadding) : 0)
+    implicitHeight: vertical
+        ? (gridLayout.implicitHeight > 0 ? (gridLayout.implicitHeight + topPadding + bottomPadding) : 0)
+        : (gridLayout.implicitWidth > 0 ? Appearance.sizes.baseBarHeight : 0)
 
-    implicitWidth: vertical 
-        ? (hasVisibleChild ? Appearance.sizes.baseVerticalBarWidth : 0)
-        : (hasVisibleChild && gridLayout.implicitWidth > 0 ? (gridLayout.implicitWidth + leftPadding + rightPadding) : 0)
-    implicitHeight: vertical 
-        ? (hasVisibleChild && gridLayout.implicitHeight > 0 ? (gridLayout.implicitHeight + topPadding + bottomPadding) : 0) 
-        : (hasVisibleChild ? Appearance.sizes.baseBarHeight : 0)
+    width: implicitWidth
+    height: implicitHeight
+
     default property alias items: gridLayout.children
     property var startRadius // left - top
     property var endRadius // right - bottom
 
-    property color colBackground: Appearance.m3colors.m3surfaceContainerLow
+    property color colBackground: Appearance.colors.colLayer1
 
-    Rectangle {
-        id: background
-        visible: hasVisibleChild && (root.vertical ? (gridLayout.implicitHeight > 0) : (gridLayout.implicitWidth > 0))
-        anchors {
-            fill: parent
-            topMargin: root.vertical ? 0 : 4
-            bottomMargin: root.vertical ? 0 : 4
-            leftMargin: root.vertical ? 4 : 0
-            rightMargin: root.vertical ? 4 : 0
-        }
-        color: root.colBackground
-        topLeftRadius: startRadius
-        bottomLeftRadius: root.vertical ? endRadius: startRadius
-        topRightRadius: root.vertical ? startRadius: endRadius
-        bottomRightRadius: endRadius
+    // Lazy background: expressive and material widgets use transparent
+    // backgrounds, so they never allocate this Rectangle or its 4 Behaviors.
+    Loader {
+        id: backgroundLoader
+        anchors.fill: parent
+        active: root.colBackground.a > 0.001
+        sourceComponent: Rectangle {
+            id: background
+            visible: opacity > 0.001
+            opacity: (root.vertical ? (gridLayout.implicitHeight > 0) : (gridLayout.implicitWidth > 0)) ? 1 : 0
+            Behavior on opacity {
+                enabled: background.radiiArmed
+                NumberAnimation {
+                    duration: Appearance.animation.elementMoveFast.duration
+                    easing.type: Appearance.animation.elementMoveFast.type
+                    easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+                }
+            }
+            anchors {
+                fill: parent
+                topMargin: root.vertical ? 0 : 4
+                bottomMargin: root.vertical ? 0 : 4
+                leftMargin: root.vertical ? 4 : 0
+                rightMargin: root.vertical ? 4 : 0
+            }
+            color: root.colBackground
 
-        Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            property bool radiiArmed: false
+            Component.onCompleted: Qt.callLater(() => background.radiiArmed = true)
+
+            property real animatedStartRadius: root.startRadius ?? 0
+            property real animatedEndRadius: root.endRadius ?? 0
+            Behavior on animatedStartRadius {
+                enabled: background.radiiArmed
+                NumberAnimation {
+                    duration: Appearance.animation.barResize.duration
+                    easing.type: Appearance.animation.barResize.type
+                    easing.bezierCurve: Appearance.animation.barResize.bezierCurve
+                }
+            }
+            Behavior on animatedEndRadius {
+                enabled: background.radiiArmed
+                NumberAnimation {
+                    duration: Appearance.animation.barResize.duration
+                    easing.type: Appearance.animation.barResize.type
+                    easing.bezierCurve: Appearance.animation.barResize.bezierCurve
+                }
+            }
+
+            topLeftRadius: animatedStartRadius
+            bottomLeftRadius: root.vertical ? animatedEndRadius : animatedStartRadius
+            topRightRadius: root.vertical ? animatedStartRadius : animatedEndRadius
+            bottomRightRadius: animatedEndRadius
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: Appearance.animation.elementMoveFast.duration
+                    easing.type: Appearance.animation.elementMoveFast.type
+                    easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
+                }
+            }
         }
     }
 

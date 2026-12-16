@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import qs.modules.common
 import qs.modules.common.models
 import qs.modules.common.widgets
+import qs
 import qs.services
 import qs.modules.common.functions
 import Qt5Compat.GraphicalEffects
@@ -15,22 +16,37 @@ import Quickshell.Services.Mpris
 Item { // Player instance
     id: root
     required property MprisPlayer player
-    property var artUrl: player?.trackArtUrl
-    property string artDownloadLocation: Directories.coverArt
-    property string artFileName: Qt.md5(artUrl)
-    property string artFilePath: `${artDownloadLocation}/${artFileName}`
+    property var artUrl: player?.trackArtUrl ?? ""
     property color artDominantColor: ColorUtils.mix((colorQuantizer?.colors[0] ?? Appearance.colors.colPrimary), Appearance.colors.colPrimaryContainer, 0.8) || Appearance.m3colors.m3secondaryContainer
-    property bool downloaded: false
     property list<real> visualizerPoints: []
     property real maxVisualizerValue: 1000 // Max value in the data points
     property int visualizerSmoothing: 2 // Number of points to average for smoothing
     property real radius
 
-    property string displayedArtFilePath: root.downloaded ? Qt.resolvedUrl(artFilePath) : ""
+    // Some players (e.g. Deezer) stop reporting position on track change, so the locally
+    // extrapolated position keeps running past the end of the track. Clamp it.
+    readonly property real trackLength: MprisController.trackLengthOf(root.player)
+    readonly property real trackPosition: Math.min(Math.max(0, root.player?.position ?? 0), root.trackLength > 0 ? root.trackLength : Infinity)
+    readonly property real trackProgress: root.trackLength > 0 ? root.trackPosition / root.trackLength : 0
+
+    // Compact mode properties for embedding in widgets/quick toggles
+    property bool compactMode: false
+    property real elevationMargin: compactMode ? 0 : Appearance.sizes.elevationMargin
+    property real contentMargins: compactMode ? 8 : 13
+    property bool showPinButton: !compactMode
+    property real playPauseButtonSize: compactMode ? 32 : 44
+    property real trackChangeButtonSize: compactMode ? 18 : 24
+
+    readonly property string displayedArtFilePath: CoverArt.source(root.artUrl)
+    readonly property bool downloaded: root.displayedArtFilePath !== ""
 
     component TrackChangeButton: RippleButton {
-        implicitWidth: 24
-        implicitHeight: 24
+        id: button
+        property int buttonSize: 24
+        property bool fill: true
+
+        implicitWidth: buttonSize
+        implicitHeight: buttonSize
 
         property var iconName
         colBackground: ColorUtils.transparentize(blendedColors.colSecondaryContainer, 1)
@@ -38,10 +54,10 @@ Item { // Player instance
         colRipple: blendedColors.colSecondaryContainerActive
 
         contentItem: MaterialSymbol {
-            iconSize: Appearance.font.pixelSize.huge
-            fill: 1
+            iconSize: buttonSize
+            fill: button.fill ? 1 : 0
             horizontalAlignment: Text.AlignHCenter
-            color: blendedColors.colOnSecondaryContainer
+            color: blendedColors.colSecondary
             text: iconName
 
             Behavior on color {
@@ -55,32 +71,13 @@ Item { // Player instance
         interval: Config.options.resources.updateInterval
         repeat: true
         onTriggered: {
-            root.player.positionChanged()
+            root.player.positionChanged();
         }
     }
 
-    onArtFilePathChanged: {
-        if (root.artUrl.length == 0) {
-            root.artDominantColor = Appearance.m3colors.m3secondaryContainer
-            return;
-        }
-
-        // Binding does not work in Process
-        coverArtDownloader.targetFile = root.artUrl 
-        coverArtDownloader.artFilePath = root.artFilePath
-        // Download
-        root.downloaded = false
-        coverArtDownloader.running = true
-    }
-
-    Process { // Cover art downloader
-        id: coverArtDownloader
-        property string targetFile: root.artUrl
-        property string artFilePath: root.artFilePath
-        command: [ "bash", "-c", `[ -f ${artFilePath} ] || curl -4 -sSL '${targetFile}' -o '${artFilePath}'` ]
-        onExited: (exitCode, exitStatus) => {
-            root.downloaded = true
-        }
+    onArtUrlChanged: {
+        if (root.artUrl.length == 0)
+            root.artDominantColor = Appearance.m3colors.m3secondaryContainer;
     }
 
     ColorQuantizer {
@@ -96,11 +93,12 @@ Item { // Player instance
 
     StyledRectangularShadow {
         target: background
+        visible: !root.compactMode
     }
     Rectangle { // Background
         id: background
         anchors.fill: parent
-        anchors.margins: Appearance.sizes.elevationMargin
+        anchors.margins: root.elevationMargin
         color: ColorUtils.applyAlpha(blendedColors.colLayer0, 1)
         radius: root.radius
 
@@ -146,14 +144,14 @@ Item { // Player instance
 
         RowLayout {
             anchors.fill: parent
-            anchors.margins: 13
-            spacing: 15
+            anchors.margins: root.contentMargins
+            spacing: root.compactMode ? 10 : 15
 
             Rectangle { // Art background
                 id: artBackground
-                Layout.fillHeight: true
-                implicitWidth: height
-                radius: Appearance.rounding.verysmall
+                Layout.preferredHeight: background.height - root.contentMargins * 2
+                Layout.preferredWidth: Layout.preferredHeight
+                radius: Appearance.rounding.normal
                 color: ColorUtils.transparentize(blendedColors.colLayer1, 0.5)
 
                 layer.enabled: true
@@ -181,13 +179,13 @@ Item { // Player instance
             }
 
             ColumnLayout { // Info & controls
-                Layout.fillHeight: true
-                spacing: 2
+                Layout.preferredHeight: background.height - root.contentMargins * 2
+                spacing: root.compactMode ? 1 : 2
 
-                StyledText {
+                AnimatedStyledText {
                     id: trackTitle
                     Layout.fillWidth: true
-                    font.pixelSize: Appearance.font.pixelSize.large
+                    font.pixelSize: root.compactMode ? Appearance.font.pixelSize.small : Appearance.font.pixelSize.large
                     color: blendedColors.colOnLayer0
                     elide: Text.ElideRight
                     text: StringUtils.cleanMusicTitle(root.player?.trackTitle) || "Untitled"
@@ -195,10 +193,10 @@ Item { // Player instance
                     animationDistanceX: 6
                     animationDistanceY: 0
                 }
-                StyledText {
+                AnimatedStyledText {
                     id: trackArtist
                     Layout.fillWidth: true
-                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.pixelSize: root.compactMode ? Appearance.font.pixelSize.smallest : Appearance.font.pixelSize.smaller
                     color: blendedColors.colSubtext
                     elide: Text.ElideRight
                     text: root.player?.trackArtist
@@ -206,20 +204,22 @@ Item { // Player instance
                     animationDistanceX: 6
                     animationDistanceY: 0
                 }
-                Item { Layout.fillHeight: true }
+                Item {
+                    Layout.fillHeight: true
+                }
                 Item {
                     Layout.fillWidth: true
-                    implicitHeight: trackTime.implicitHeight + sliderRow.implicitHeight
+                    implicitHeight: Math.max(playPauseButton.height, trackTime.implicitHeight) + (root.compactMode ? 1 : 5) + sliderRow.implicitHeight
 
                     StyledText {
                         id: trackTime
                         anchors.bottom: sliderRow.top
-                        anchors.bottomMargin: 5
+                        anchors.bottomMargin: root.compactMode ? 1 : 5
                         anchors.left: parent.left
-                        font.pixelSize: Appearance.font.pixelSize.small
+                        font.pixelSize: root.compactMode ? Appearance.font.pixelSize.smallest : Appearance.font.pixelSize.small
                         color: blendedColors.colSubtext
                         elide: Text.ElideRight
-                        text: `${StringUtils.friendlyTimeForSeconds(root.player?.position)} / ${StringUtils.friendlyTimeForSeconds(root.player?.length)}`
+                        text: `${StringUtils.friendlyTimeForSeconds(root.trackPosition)} / ${root.trackLength > 0 ? StringUtils.friendlyTimeForSeconds(root.trackLength) : "\u2013\u2013:\u2013\u2013"}`
                     }
                     RowLayout {
                         id: sliderRow
@@ -230,6 +230,7 @@ Item { // Player instance
                         }
                         TrackChangeButton {
                             iconName: "skip_previous"
+                            buttonSize: root.trackChangeButtonSize
                             downAction: () => root.player?.previous()
                         }
                         Item {
@@ -241,15 +242,21 @@ Item { // Player instance
                                 id: sliderLoader
                                 anchors.fill: parent
                                 active: root.player?.canSeek ?? false
-                                sourceComponent: StyledSlider { 
+                                sourceComponent: StyledSlider {
                                     configuration: StyledSlider.Configuration.Wavy
+                                    animateWave: (root.player?.isPlaying ?? false) && root.visible
                                     highlightColor: blendedColors.colPrimary
                                     trackColor: blendedColors.colSecondaryContainer
                                     handleColor: blendedColors.colPrimary
-                                    value: root.player?.position / root.player?.length
-                                    onMoved: {
-                                        root.player.position = value * root.player.length;
-                                    }
+                                    value: root.trackProgress
+                                    // Nothing to seek to while the player publishes no length.
+                                    enabled: MprisController.hasTrackLength(root.player)
+                                    onMoved: MprisController.seekFraction(root.player, value)
+                                    // QQuickSlider writes `value` itself while the user drags, which destroys
+                                    // the binding below it. Without this the bar froze where the drag left it
+                                    // and never followed the track again.
+                                    onPressedChanged: if (!pressed)
+                                        value = Qt.binding(() => root.trackProgress)
                                 }
                             }
 
@@ -260,20 +267,40 @@ Item { // Player instance
                                     left: parent.left
                                     right: parent.right
                                 }
-                                active: !(root.player?.canSeek ?? false)
-                                sourceComponent: StyledProgressBar { 
+                                active: !!root.player && !sliderLoader.active
+                                sourceComponent: StyledProgressBar {
                                     wavy: root.player?.isPlaying
+                                    animateWave: (root.player?.isPlaying ?? false) && root.visible
                                     highlightColor: blendedColors.colPrimary
                                     trackColor: blendedColors.colSecondaryContainer
-                                    value: root.player?.position / root.player?.length
+                                    value: root.trackProgress
                                 }
                             }
-
-                            
                         }
                         TrackChangeButton {
                             iconName: "skip_next"
+                            buttonSize: root.trackChangeButtonSize
                             downAction: () => root.player?.next()
+                        }
+
+                        // Media handoff between linked PCs: the page continues there, here it pauses.
+                        TrackChangeButton {
+                            readonly property string pc: IiLinkService.handoffPc
+                            visible: pc !== "" && IiLinkService.playerUrl(root.player) !== ""
+                            iconName: "devices"
+                            buttonSize: 18
+                            downAction: () => IiLinkService.continueOnLinkedPc(root.player, pc)
+                            StyledToolTip {
+                                text: Translation.tr("Continue on %1").arg(IiLinkService._pcName(parent.pc))
+                            }
+                        }
+
+                        TrackChangeButton {
+                            visible: root.showPinButton
+                            iconName: "keep"
+                            buttonSize: 18
+                            fill: GlobalStates.mediaControlsPinned
+                            downAction: () => GlobalStates.mediaControlsPinned = !GlobalStates.mediaControlsPinned
                         }
                     }
 
@@ -281,11 +308,11 @@ Item { // Player instance
                         id: playPauseButton
                         anchors.right: parent.right
                         anchors.bottom: sliderRow.top
-                        anchors.bottomMargin: 5
-                        property real size: 44
+                        anchors.bottomMargin: root.compactMode ? 1 : 5
+                        property real size: root.playPauseButtonSize
                         implicitWidth: size
                         implicitHeight: size
-                        downAction: () => root.player.togglePlaying();
+                        downAction: () => root.player.togglePlaying()
 
                         buttonRadius: root.player?.isPlaying ? Appearance?.rounding.normal : size / 2
                         colBackground: root.player?.isPlaying ? blendedColors.colPrimary : blendedColors.colSecondaryContainer

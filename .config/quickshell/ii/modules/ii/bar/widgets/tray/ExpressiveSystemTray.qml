@@ -13,19 +13,24 @@ Item {
     property bool isMaterial: true // Forced expressive
     visible: tray.hasItems
 
+    BarWidgetPalette {
+        id: palette
+        colorMode: Config.options.bar.systray.colorMode
+    }
+
     readonly property real pillPadding: 4
     readonly property real contentW: tray.implicitWidth + pillPadding * 2
     readonly property real contentH: tray.implicitHeight + pillPadding * 2
     readonly property real pillW: vertical ? Appearance.sizes.verticalBarWidth - 8 : Math.max(Appearance.sizes.baseBarHeight - 8, contentW)
     readonly property real pillH: vertical ? Math.max(Appearance.sizes.verticalBarWidth - 8, contentH) : Appearance.sizes.baseBarHeight - 8
 
-    implicitWidth: vertical ? Appearance.sizes.verticalBarWidth : (pill.visible ? pillW : 0)
-    implicitHeight: vertical ? (pill.visible ? pillH : 0) : Appearance.sizes.baseBarHeight
+    implicitWidth: tray.hasItems ? (vertical ? Appearance.sizes.verticalBarWidth : (pill.visible ? pillW : 0)) : 0
+    implicitHeight: tray.hasItems ? (vertical ? (pill.visible ? pillH : 0) : Appearance.sizes.baseBarHeight) : 0
 
     Rectangle {
         id: pill
         anchors.centerIn: parent
-        color: Appearance.m3colors.m3surfaceContainer
+        color: palette.colBackground
         radius: Appearance.rounding.large
         width: root.pillW
         height: root.pillH

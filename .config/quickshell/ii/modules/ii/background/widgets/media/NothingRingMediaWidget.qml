@@ -18,10 +18,10 @@ AbstractBackgroundWidget {
     readonly property color accentColor: WidgetColorScheme.accentColor
     // Media State
     readonly property var player: MprisController.activePlayer
-    readonly property bool hasMedia: player !== null && (player.trackTitle || "").length > 0
+    readonly property bool hasMedia: MprisController.hasRecognizedTrack(player)
     readonly property bool isPlaying: MprisController.isPlaying
     readonly property real position: player ? (player.position ?? 0) : 0
-    readonly property real length: player ? (player.length ?? 0) : 0
+    readonly property real length: MprisController.trackLengthOf(player)
     readonly property real progress: (hasMedia && length > 0) ? Math.min(1, Math.max(0, position / length)) : 0
     readonly property int percentInt: Math.round(progress * 100)
 
@@ -42,7 +42,7 @@ AbstractBackgroundWidget {
 
         anchors.fill: parent
         radius: Appearance.rounding.large
-        color: root.cardBgColor
+        color: WidgetColorScheme.tintBackground(root.cardBgColor)
 
         // --- 360-Degree Circular Progress Gauge ---
         Canvas {

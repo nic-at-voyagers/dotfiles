@@ -1,103 +1,119 @@
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
+import qs.modules.ii.clock.components
 import qs.modules.ii.sidebarPolicies.translator
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Io
 
 /**
- * Translator widget with the `trans` commandline tool.
+ * Translator tab, on the `trans` command line tool (scripts/translator/translator.py).
+ *
+ * Material 3 Expressive, after the Clock app: a connected language bar (two tiles hinged
+ * by a scalloped swap shape), the source pane, the translation as the hero pane that
+ * takes the hue of its state, and — for words — a dictionary pane. The panes stack in
+ * the sidebar and sit side by side when the sidebar is extended.
  */
 Item {
     id: root
 
     // Sizes
-    property real padding: 4
+    property real padding: Appearance.rounding.small
+    /// Side-by-side panes once there is room for two readable columns.
+    readonly property bool wide: root.width >= 600
 
     // Widgets
-    property var inputField: inputCanvas.inputTextArea
+    property var inputField: sourceCard.textArea
 
-    // Widget variables
-    property bool translationFor: false // Indicates if the translation is for an autocorrected text
-    property string translatedText: ""
-    property list<string> languages: []
-
-    // Options
-    property string targetLanguage: Config.options.language.translator.targetLanguage
-    property string sourceLanguage: Config.options.language.translator.sourceLanguage
-    property string hostLanguage: targetLanguage
+    readonly property bool hasInput: session.hasInput
+    readonly property bool showDictionary: session.hasDictionary && !session.error
 
     // States
     property bool showLanguageSelector: false
     property bool languageSelectorTarget: false // true for target language, false for source language
 
+    /// The source tile names the detected language while "Detect language" is on.
+    readonly property string sourceTileName: TranslatorService.sourceLanguage === "auto" && session.detected
+        ? TranslatorService.displayName(session.detected)
+        : TranslatorService.displayName(TranslatorService.sourceLanguage)
+
+    /// Big while the text is a phrase, stepping down as it grows into a paragraph.
+    function textSizeFor(length: int): int {
+        if (length <= 48)
+            return Appearance.font.pixelSize.huge + 6;
+        if (length <= 160)
+            return Appearance.font.pixelSize.huge;
+        return Appearance.font.pixelSize.large;
+    }
+
     function showLanguageSelectorDialog(isTargetLang: bool) {
         root.languageSelectorTarget = isTargetLang;
-        root.showLanguageSelector = true
+        root.showLanguageSelector = true;
     }
 
-    onFocusChanged: (focus) => {
-        if (focus) {
-            root.inputField.forceActiveFocus()
-        }
-    }
-
-    Timer {
-        id: translateTimer
-        interval: Config.options.sidebar.translator.delay
-        repeat: false
-        onTriggered: () => {
-            if (root.inputField.text.trim().length > 0) {
-                // console.log("Translating with command:", translateProc.command);
-                translateProc.running = false;
-                translateProc.buffer = ""; // Clear the buffer
-                translateProc.running = true; // Restart the process
-            } else {
-                root.translatedText = "";
-            }
+    /// Swaps the languages and, like every translator, the texts with them.
+    function swapLanguages() {
+        const translation = session.translation;
+        if (!TranslatorService.swap(session.detected))
+            return;
+        if (translation.length > 0 && !session.busy) {
+            root.inputField.text = translation;
+            root.inputField.cursorPosition = root.inputField.length;
         }
     }
 
-    Process {
-        id: translateProc
-        command: ["bash", "-c", `trans -brief -no-bidi`
-            + ` -source '${StringUtils.shellSingleQuoteEscape(root.sourceLanguage)}'`
-            + ` -target '${StringUtils.shellSingleQuoteEscape(root.targetLanguage)}'`
-            + ` '${StringUtils.shellSingleQuoteEscape(root.inputField.text.trim())}'`]
-        property string buffer: ""
-        stdout: SplitParser {
-            onRead: data => {
-                translateProc.buffer += data + "\n";
-            }
+    function speakSource() {
+        TranslatorService.speak("sidebar:source", session.trimmed, session.effectiveSource);
+    }
+
+    function speakTranslation() {
+        TranslatorService.speak("sidebar:target", session.translation, session.targetCode);
+    }
+
+    function lookUp(word: string) {
+        root.inputField.text = word;
+        root.inputField.cursorPosition = root.inputField.length;
+        root.inputField.forceActiveFocus();
+    }
+
+    Component.onCompleted: TranslatorService.ensureLanguages()
+
+    onFocusChanged: focus => {
+        if (focus)
+            root.inputField.forceActiveFocus();
+    }
+
+    onShowLanguageSelectorChanged: {
+        if (showLanguageSelector) return;
+        // The dialog's search field held focus while open and is destroyed with
+        // it; give focus back to the input so typing and the shortcuts survive
+        // a language selection.
+        if (GlobalStates.sidebarLeftOpen) Qt.callLater(() => root.inputField.forceActiveFocus());
+    }
+
+    Keys.priority: Keys.AfterItem
+    Keys.onPressed: event => {
+        // "Type / to translate": jump straight back into the input from
+        // anywhere in the tab, so the whole flow is keyboard-only.
+        if (event.key === Qt.Key_Slash && event.modifiers === Qt.NoModifier
+                && !root.showLanguageSelector && !root.inputField.activeFocus) {
+            root.inputField.forceActiveFocus();
+            event.accepted = true;
+            return;
         }
-        onExited: (exitCode, exitStatus) => {
-            // With -brief mode, we get output with no metadata
-            root.translatedText = translateProc.buffer.trim();
+        if ((event.modifiers & Qt.ControlModifier) !== 0
+                && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+            root.swapLanguages();
+            event.accepted = true;
         }
     }
 
-    Process {
-        id: getLanguagesProc
-        command: ["trans", "-list-languages", "-no-bidi"]
-        property list<string> bufferList: ["auto"]
-        running: true
-        stdout: SplitParser {
-            onRead: data => {
-                getLanguagesProc.bufferList.push(data.trim());
-            }
-        }
-        onExited: (exitCode, exitStatus) => {
-            // Ensure "auto" is always the first language
-            let langs = getLanguagesProc.bufferList
-                .filter(lang => lang.trim().length > 0 && lang !== "auto")
-                .sort((a, b) => a.localeCompare(b));
-            langs.unshift("auto");
-            root.languages = langs;
-            getLanguagesProc.bufferList = []; // Clear the buffer
-        }
+    TranslatorSession {
+        id: session
+        text: sourceCard.textArea.text
     }
 
     ColumnLayout {
@@ -105,146 +121,167 @@ Item {
             fill: parent
             margins: root.padding
         }
+        spacing: ClockStyle.gapSmall
 
-        StyledFlickable {
+        // The language sheet's page is the translucent sidebar surface: with shell
+        // transparency on, the tab under it would show through the list. Fade the tab
+        // out as the sheet rises (opacity 0 is skipped by the scene graph, and the
+        // items keep their focus for when the sheet goes back).
+        opacity: root.showLanguageSelector ? 0 : 1
+        Behavior on opacity {
+            enabled: !ClockStyle.reducedMotion
+            NumberAnimation {
+                duration: ClockStyle.motionEnter.duration
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+            }
+        }
+
+        // ── Language bar ────────────────────────────────────────────────
+        RowLayout {
+            id: languageBar
+            Layout.fillWidth: true
+            // The tiles fill the row's height to match each other; without this the
+            // row would inherit that and swallow the panes' space.
+            Layout.fillHeight: false
+            spacing: ClockStyle.gapTiny
+
+            TranslatorLanguageTile {
+                id: sourceTile
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 0
+                Layout.minimumWidth: 0
+                caption: TranslatorService.sourceLanguage === "auto" && session.detected ? Translation.tr("Detected") : Translation.tr("From")
+                language: root.sourceTileName
+                onClicked: root.showLanguageSelectorDialog(false)
+            }
+
+            TranslatorSwapButton {
+                id: swapButton
+                Layout.alignment: Qt.AlignVCenter
+                turns: TranslatorService.swapTurns
+                enabled: TranslatorService.sourceLanguage !== "auto" || session.detected.length > 0
+                tooltip: Translation.tr("Swap languages (Ctrl+Enter)")
+                onClicked: root.swapLanguages()
+            }
+
+            TranslatorLanguageTile {
+                id: targetTile
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 0
+                Layout.minimumWidth: 0
+                caption: Translation.tr("To")
+                language: TranslatorService.displayName(TranslatorService.targetLanguage)
+                onClicked: root.showLanguageSelectorDialog(true)
+            }
+        }
+
+        // ── Panes ───────────────────────────────────────────────────────
+        // Narrow: source, translation, dictionary stacked. Wide: source over the
+        // dictionary on the left, the translation as a tall hero on the right.
+        GridLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            contentHeight: contentColumn.implicitHeight
+            columns: root.wide ? 2 : 1
+            rowSpacing: ClockStyle.gapSmall
+            columnSpacing: ClockStyle.gapSmall
 
-            ColumnLayout {
-                id: contentColumn
-                anchors.fill: parent
-
-                LanguageSelectorButton { // Target language button
-                    id: targetLanguageButton
-                    displayText: root.targetLanguage
-                    onClicked: {
-                        root.showLanguageSelectorDialog(true);
-                    }
-                }
-
-                TextCanvas { // Content translation
-                    id: outputCanvas
-                    isInput: false
-                    placeholderText: Translation.tr("Translation goes here...")
-                    property bool hasTranslation: (root.translatedText.trim().length > 0)
-                    text: hasTranslation ? root.translatedText : ""
-                    GroupButton {
-                        id: copyButton
-                        baseWidth: height
-                        buttonRadius: Appearance.rounding.small
-                        enabled: outputCanvas.displayedText.trim().length > 0
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            horizontalAlignment: Text.AlignHCenter
-                            iconSize: Appearance.font.pixelSize.larger
-                            text: "content_copy"
-                            color: copyButton.enabled ? Appearance.colors.colOnLayer1 : Appearance.colors.colSubtext
-                        }
-                        onClicked: {
-                            Quickshell.clipboardText = outputCanvas.displayedText
-                        }
-                    }
-                    GroupButton {
-                        id: searchButton
-                        baseWidth: height
-                        buttonRadius: Appearance.rounding.small
-                        enabled: outputCanvas.displayedText.trim().length > 0
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            horizontalAlignment: Text.AlignHCenter
-                            iconSize: Appearance.font.pixelSize.larger
-                            text: "travel_explore"
-                            color: searchButton.enabled ? Appearance.colors.colOnLayer1 : Appearance.colors.colSubtext
-                        }
-                        onClicked: {
-                            let url = Config.options.search.engineBaseUrl + outputCanvas.displayedText;
-                            for (let site of Config.options.search.excludedSites) {
-                                url += ` -site:${site}`;
-                            }
-                            Qt.openUrlExternally(url);
-                        }
-                    }
-                }
-
-            }    
-        }
-
-        LanguageSelectorButton { // Source language button
-            id: sourceLanguageButton
-            displayText: root.sourceLanguage
-            onClicked: {
-                root.showLanguageSelectorDialog(false);
+            TranslatorSourceCard {
+                id: sourceCard
+                Layout.row: 0
+                Layout.column: 0
+                Layout.rowSpan: root.wide && !root.showDictionary ? 2 : 1
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 1
+                Layout.horizontalStretchFactor: 1
+                Layout.verticalStretchFactor: root.wide ? 1 : 4
+                textSize: root.textSizeFor(textArea.text.length)
+                sourceName: root.sourceTileName
+                phonetic: session.sourceTransliteration
+                correction: session.correction
+                canSpeak: root.hasInput && session.effectiveSource.length > 0
+                speaking: TranslatorService.speakingKey === "sidebar:source"
+                speakFailed: TranslatorService.failedSpeakKey === "sidebar:source"
+                onSwapRequested: root.swapLanguages()
+                onSpeakRequested: root.speakSource()
             }
-        }
 
-        TextCanvas { // Content input
-            id: inputCanvas
-            isInput: true
-            placeholderText: Translation.tr("Enter text to translate...")
-            onInputTextChanged: {
-                translateTimer.restart();
+            TranslatorResultCard {
+                id: resultCard
+                Layout.row: root.wide ? 0 : 1
+                Layout.column: root.wide ? 1 : 0
+                Layout.rowSpan: root.wide ? 2 : 1
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 1
+                Layout.horizontalStretchFactor: 1
+                Layout.verticalStretchFactor: root.wide ? 1 : 5
+                text: session.translation
+                transliteration: session.transliteration
+                alternatives: session.alternatives
+                dictionary: session.dictionary
+                error: root.hasInput ? session.error : ""
+                targetName: TranslatorService.displayName(TranslatorService.targetLanguage)
+                busy: session.busy
+                textSize: root.textSizeFor(session.translation.length)
+                turns: TranslatorService.swapTurns
+                canSpeak: true
+                speaking: TranslatorService.speakingKey === "sidebar:target"
+                speakFailed: TranslatorService.failedSpeakKey === "sidebar:target"
+                onSpeakRequested: root.speakTranslation()
+                onRetryRequested: session.retry()
             }
-            GroupButton {
-                id: pasteButton
-                baseWidth: height
-                buttonRadius: Appearance.rounding.small
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    horizontalAlignment: Text.AlignHCenter
-                    iconSize: Appearance.font.pixelSize.larger
-                    text: "content_paste"
-                    color: deleteButton.enabled ? Appearance.colors.colOnLayer1 : Appearance.colors.colSubtext
-                }
-                onClicked: {
-                    root.inputField.text = Quickshell.clipboardText
-                }
-            }
-            GroupButton {
-                id: deleteButton
-                baseWidth: height
-                buttonRadius: Appearance.rounding.small
-                enabled: inputCanvas.inputTextArea.text.length > 0
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    horizontalAlignment: Text.AlignHCenter
-                    iconSize: Appearance.font.pixelSize.larger
-                    text: "close"
-                    color: deleteButton.enabled ? Appearance.colors.colOnLayer1 : Appearance.colors.colSubtext
-                }
-                onClicked: {
-                    root.inputField.text = ""
-                }
+
+            TranslatorDictionaryCard {
+                id: dictionaryCard
+                Layout.row: root.wide ? 1 : 2
+                Layout.column: 0
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 1
+                Layout.horizontalStretchFactor: 1
+                Layout.verticalStretchFactor: root.wide ? 1 : 5
+                visible: root.showDictionary
+                headword: session.trimmed
+                phonetic: session.sourceTransliteration
+                languageName: TranslatorService.displayName(session.effectiveSource)
+                definitions: session.definitions
+                examples: session.examples
+                synonyms: session.synonyms
+                onLookupRequested: word => root.lookUp(word)
             }
         }
     }
+
+    StaggeredEntrance { target: languageBar; index: 0; step: ClockStyle.staggerStep }
+    StaggeredEntrance { target: sourceCard; index: 1; step: ClockStyle.staggerStep }
+    StaggeredEntrance { target: resultCard; index: 2; step: ClockStyle.staggerStep }
 
     Loader {
         anchors.fill: parent
         active: root.showLanguageSelector
         visible: root.showLanguageSelector
         z: 9999
-        sourceComponent: SelectionDialog {
-            id: languageSelectorDialog
-            titleText: Translation.tr("Select Language")
-            items: root.languages
-            defaultChoice: root.languageSelectorTarget ? root.targetLanguage : root.sourceLanguage
-            onCanceled: () => {
+        sourceComponent: TranslatorLanguageSheet {
+            // No page of its own: the sidebar's surface is already behind it (the tab
+            // fades out), and a square translucent page would draw over its rounded corners.
+            colPage: "transparent"
+            forTarget: root.languageSelectorTarget
+            current: root.languageSelectorTarget ? TranslatorService.targetLanguage : TranslatorService.sourceLanguage
+            detected: session.detected
+            onDismissed: root.showLanguageSelector = false
+            onPicked: language => {
                 root.showLanguageSelector = false;
-            }
-            onSelected: (result) => {
-                root.showLanguageSelector = false;
-                if (!result || result.length === 0) return; // No selection made
-
-                if (root.languageSelectorTarget) {
-                    root.targetLanguage = result;
-                    Config.options.language.translator.targetLanguage = result; // Save to config
-                } else {
-                    root.sourceLanguage = result;
-                    Config.options.language.translator.sourceLanguage = result; // Save to config
-                }
-
-                translateTimer.restart(); // Restart translation after language change
+                if (root.languageSelectorTarget)
+                    TranslatorService.setTarget(language);
+                else
+                    TranslatorService.setSource(language);
             }
         }
     }

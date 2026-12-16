@@ -16,22 +16,24 @@ Item {
 
         Repeater { // Main table rows
             model: root.elements
-            
+
             delegate: Row { // Table cells
                 id: tableRow
                 spacing: root.spacing
                 required property var modelData
-                
+                required property int index
+                readonly property int rowIndex: index
+
                 Repeater {
                     model: tableRow.modelData
                     delegate: ElementTile {
                         required property var modelData
+                        required property int index
                         element: modelData
+                        tileIndex: (tableRow.rowIndex * 18) + index
                     }
-
                 }
             }
-            
         }
 
         Item {
@@ -41,23 +43,24 @@ Item {
 
         Repeater { // Main table rows
             model: root.series
-            
+
             delegate: Row { // Table cells
                 id: seriesTableRow
                 spacing: root.spacing
                 required property var modelData
-                
+                required property int index
+                readonly property int rowIndex: index + 7
+
                 Repeater {
                     model: seriesTableRow.modelData
                     delegate: ElementTile {
                         required property var modelData
+                        required property int index
                         element: modelData
+                        tileIndex: (seriesTableRow.rowIndex * 18) + index
                     }
-
                 }
             }
-            
         }
     }
-    
 }

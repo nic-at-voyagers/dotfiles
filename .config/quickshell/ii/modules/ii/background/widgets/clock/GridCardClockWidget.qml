@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -10,15 +11,15 @@ AbstractBackgroundWidget {
 
     configEntryName: "grid_card_clock"
 
-    visibleWhenLocked: root.lockBehavior === "keep"
+    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "custom"
                     || root.lockBehavior === "center"
                     || root.lockBehavior === "lockOnly"
                     || (Config.options.lock.centerWidget === "grid_card_clock")
 
     opacity: {
         if (root.lockBehavior === "lockOnly")
-            return GlobalStates.screenLocked ? 1 : 0;
-        if (GlobalStates.screenLocked && !visibleWhenLocked)
+            return root.lockLookHere ? 1 : 0;
+        if (root.lockLookHere && !visibleWhenLocked)
             return 0;
         return 1;
     }
@@ -48,7 +49,7 @@ AbstractBackgroundWidget {
             id: clockBgShape
             anchors.fill: parent
             radius: Appearance.rounding.large
-            color: root.colCardBg
+            color: WidgetColorScheme.tintBackground(root.colCardBg)
 
             RowLayout {
                 anchors.fill: parent

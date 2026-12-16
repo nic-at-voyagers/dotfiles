@@ -38,10 +38,16 @@ MouseArea {
 
     
 
-    hoverEnabled: !Config.options.bar.tooltips.clickToShow
+    hoverEnabled: !BarInteraction.clickToShow
+
+    // Click-to-show gives the left click to the popup; cycling moves to the right button.
+    readonly property bool rightClickCycles: BarInteraction.cycleOnRightClick
+    acceptedButtons: rightClickCycles ? (Qt.LeftButton | Qt.RightButton) : Qt.LeftButton
 
     // Cycle through devices on click
-    onClicked: {
+    onClicked: mouse => {
+        if (mouse.button !== (rightClickCycles ? Qt.RightButton : Qt.LeftButton))
+            return;
         if (activeDevices.length > 1) {
             deviceIndex = (deviceIndex + 1) % activeDevices.length
         }
@@ -86,10 +92,14 @@ MouseArea {
                 elide: Text.ElideRight
             }
 
+            readonly property var primaryPercent: root.primaryDevice ? EarbudsControlService.primaryBatteryPercent(root.primaryDevice) : null
+            readonly property bool batteryAvailable: primaryPercent !== null || (root.primaryDevice && root.primaryDevice.batteryAvailable)
+            readonly property real batteryFraction: primaryPercent !== null ? (primaryPercent / 100.0) : (root.primaryDevice?.battery ?? 0)
+
             // Horizontal battery bar (only visible when connected and battery available)
             StyledProgressBar {
                 id: batteryContainer
-                visible: root.primaryDevice ? root.primaryDevice.batteryAvailable : false
+                visible: parent.batteryAvailable
                 Layout.alignment: Qt.AlignVCenter
                 Layout.preferredHeight: 8
                 Layout.preferredWidth: 42
@@ -97,11 +107,9 @@ MouseArea {
                 valueBarHeight: 8
                 from: 0
                 to: 1
-                value: root.primaryDevice?.battery ?? 0
+                value: parent.batteryFraction
                 highlightColor: {
-                    if (!root.primaryDevice)
-                        return Appearance.colors.colOnPrimary;
-                    if (root.primaryDevice.battery <= 0.15)
+                    if (parent.batteryFraction <= 0.15)
                         return Appearance.m3colors.m3error;
                     return Appearance.colors.colOnPrimary;
                 }
@@ -110,8 +118,11 @@ MouseArea {
         }
     }
 
-    Loader {
+    PopupLoader {
         id: popupLoader
+        // Lazy: popup controller is only built on approach (same as ExpressiveSports).
+        active: BarInteraction.enablePopups
+            && (BarInteraction.clickToShow || root.containsMouse || held)
         source: Config.options.bar.bluetoothDevicesLayout === "expressive" ? "../../popups/bluetooth/ExpressiveBluetoothDevicesPopup.qml" : "../../popups/bluetooth/BluetoothDevicesPopup.qml"
         onLoaded: {
             item.hoverTarget = root;

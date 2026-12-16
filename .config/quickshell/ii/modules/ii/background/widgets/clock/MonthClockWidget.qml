@@ -15,15 +15,15 @@ AbstractBackgroundWidget {
 
     configEntryName: "month_clock"
 
-    visibleWhenLocked: root.lockBehavior === "keep"
+    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "custom"
                     || root.lockBehavior === "center"
                     || root.lockBehavior === "lockOnly"
                     || (Config.options.lock.centerWidget === "month_clock")
 
     opacity: {
         if (root.lockBehavior === "lockOnly")
-            return GlobalStates.screenLocked ? 1 : 0;
-        if (GlobalStates.screenLocked && !visibleWhenLocked)
+            return root.lockLookHere ? 1 : 0;
+        if (root.lockLookHere && !visibleWhenLocked)
             return 0;
         return 1;
     }
@@ -63,9 +63,10 @@ AbstractBackgroundWidget {
 
     property int clockSecond: DateTime.clock.seconds
     Timer {
-        running: root.cfgSecondHandStyle !== "hide"
+        running: root.cfgSecondHandStyle !== "hide" && root.live
         repeat: true
         interval: 1000
+        triggeredOnStart: true
         onTriggered: root.clockSecond = new Date().getSeconds()
     }
 
@@ -92,23 +93,31 @@ AbstractBackgroundWidget {
             id: clockBgCircle
             anchors.fill: parent
             radius: width / 2
-            color: root.cfgUseBlackBg ? Appearance.m3colors.m3shadow
-                                      : WidgetColorScheme.cardBgColor
+            color: WidgetColorScheme.tintBackground(root.cfgUseBlackBg
+                ? Appearance.m3colors.m3shadow : WidgetColorScheme.cardBgColor)
             clip: true
 
             // 1. Main Calendar Dial Canvas
-            MonthClock {
+            // Supersampled: this dial is a Canvas, so it rasterises at its own
+            // item size. Without this it would be a stretched bitmap the moment
+            // the widget is scaled up.
+            Supersampled {
                 anchors.fill: parent
-                useBlackBg:            root.cfgUseBlackBg
-                enableGlassReflection: root.cfgEnableGlassReflection
-                showMonthRing:         root.cfgShowMonthRing
-                showDayRing:           root.cfgShowDayRing
-                showWeekRing:          root.cfgShowWeekRing
-                showMonthPill:         root.cfgShowMonthPill
-                showDayPill:           root.cfgShowDayPill
-                showWeekPill:          root.cfgShowWeekPill
-                showTickMarks:         root.cfgShowTickMarks
-                boldFont:              root.cfgBoldFont
+                factor: root.renderScale
+            
+                MonthClock {
+                    anchors.fill: parent
+                    useBlackBg:            root.cfgUseBlackBg
+                    enableGlassReflection: root.cfgEnableGlassReflection
+                    showMonthRing:         root.cfgShowMonthRing
+                    showDayRing:           root.cfgShowDayRing
+                    showWeekRing:          root.cfgShowWeekRing
+                    showMonthPill:         root.cfgShowMonthPill
+                    showDayPill:           root.cfgShowDayPill
+                    showWeekPill:          root.cfgShowWeekPill
+                    showTickMarks:         root.cfgShowTickMarks
+                    boldFont:              root.cfgBoldFont
+                }
             }
 
             // 2. Minute Hand (Distinct color: subtextColorOnBg)

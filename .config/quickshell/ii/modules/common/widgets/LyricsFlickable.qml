@@ -11,9 +11,18 @@ Item {
     id: root
 
     property var player: MprisController.activePlayer
-    property string geniusLyricsString: LyricsService.geniusHasLyrics ? LyricsService.plainLyrics : ""
+    property string plainLyricsString: LyricsService.plainLyrics
+    property bool hasPlainLyrics: plainLyricsString.trim().length > 0
+    property string geniusLyricsString: plainLyricsString
+    property var translations: null
+    property color translationColor: Appearance.colors.colSubtext
 
     property bool hasSyncedLines: LyricsService.syncedLines.length > 0
+    property real fontPixelSize: Appearance.font.pixelSize.hugeass * 1.2
+    property color textColor: Appearance.colors.colOnLayer0
+    property real loadingIndicatorSize: 96
+    property color indicatorColor: Appearance.colors.colPrimaryContainer
+    property color shapeColor: Appearance.colors.colOnPrimaryContainer
 
     Timer {
         running: root.player?.playbackState == MprisPlaybackState.Playing && hasSyncedLines
@@ -23,26 +32,26 @@ Item {
     }
 
     MaterialLoadingIndicator {
-        anchors.left: parent.left
-        anchors.leftMargin: 250
-        anchors.verticalCenter: parent.verticalCenter
-        loading: geniusFlickable.opacity == 0 && !hasSyncedLines
+        anchors.centerIn: parent
+        loading: !root.hasPlainLyrics && !hasSyncedLines
         visible: loading
-        implicitSize: 96
+        implicitSize: root.loadingIndicatorSize
+        color: root.indicatorColor
+        shapeColor: root.shapeColor
     }
 
     Flickable {
         id: geniusFlickable
         anchors.fill: parent
         
-        opacity: !hasSyncedLines && LyricsService.geniusHasLyrics ? 1 : 0
+        opacity: !hasSyncedLines && root.hasPlainLyrics ? 1 : 0
         Behavior on opacity {
             animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
         }
         
 
         clip: true
-        contentHeight: geniusText.implicitHeight
+        contentHeight: root.translations ? bilingualLyrics.implicitHeight : geniusText.implicitHeight
         interactive: true
 
         property bool isSyncing: true
@@ -51,7 +60,7 @@ Item {
             var lines = root.geniusLyricsString.split('\n')
             var totalLines = lines.length
             
-            var currentLineIndex = (root.player.position / root.player.length) * totalLines
+            var currentLineIndex = ((root.player?.position ?? 0) / (root.player?.length || 1)) * totalLines
             
             var averageLineHeight = contentHeight / totalLines
             var targetY = (currentLineIndex * averageLineHeight)
@@ -71,13 +80,15 @@ Item {
 
         onMovementStarted: isSyncing = false
 
+        onContentHeightChanged: updateScrolling()
+
         onRawTargetYChanged: {
             updateScrolling()
         }
 
         function updateScrolling() {
             if (isSyncing && !dragging && !flicking) {
-                contentY = Math.min(contentHeight - height, rawTargetY + Persistent.states.background.mediaMode.userScrollOffset)
+                contentY = Math.max(0, Math.min(contentHeight - height, rawTargetY + userScrollOffset))
             }
         }
 
@@ -88,6 +99,7 @@ Item {
 
         layer.enabled: true
             layer.effect: OpacityMask {
+                source: geniusFlickable
                 maskSource: Rectangle {
                     width: geniusFlickable.width
                     height: geniusFlickable.height
@@ -103,15 +115,60 @@ Item {
 
         StyledText {
             id: geniusText
+            visible: !root.translations
             width: parent.width
             text: root.geniusLyricsString
-            color: Appearance.colors.colOnLayer0
-            font.pixelSize: Appearance.font.pixelSize.hugeass * 1.2
+            color: root.textColor
+            font.pixelSize: root.fontPixelSize
             font.weight: Font.Medium
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignLeft
             verticalAlignment: Text.AlignTop
             lineHeight: 1.6
+        }
+
+        Loader {
+            id: bilingualLyrics
+            width: parent.width
+            active: root.translations !== null
+            sourceComponent: Column {
+                spacing: Appearance.sizes.elevationMargin
+                Repeater {
+                    model: root.geniusLyricsString.split("\n")
+                    delegate: Column {
+                        id: verse
+                        required property string modelData
+                        width: parent.width
+                        spacing: Appearance.sizes.elevationMargin / 2
+
+                        StyledText {
+                            width: verse.width
+                            text: verse.modelData || " "
+                            textFormat: Text.PlainText
+                            color: root.textColor
+                            font.pixelSize: root.fontPixelSize
+                            font.weight: Font.Medium
+                            wrapMode: Text.Wrap
+                        }
+
+                        StyledText {
+                            width: verse.width
+                            text: root.translations?.[verse.modelData.trim()] ?? ""
+                            visible: text.length > 0
+                            textFormat: Text.PlainText
+                            color: root.translationColor
+                            font.pixelSize: Math.round(root.fontPixelSize * 0.72)
+                            font.variableAxes: Object.assign({}, Appearance.font.variableAxes.main, { "wght": 600 })
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+            }
+        }
+
+        TouchpadScrollHandler {
+            flickable: geniusFlickable
+            onScrolled: geniusFlickable.isSyncing = false
         }
     }
 }

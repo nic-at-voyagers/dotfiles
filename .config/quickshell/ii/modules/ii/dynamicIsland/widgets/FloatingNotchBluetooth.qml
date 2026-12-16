@@ -1,100 +1,128 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
+import Quickshell.Bluetooth
 import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.services
-import Quickshell
 
+/**
+ * A device connecting or disconnecting, as one strip across the island.
+ *
+ * The announcement only says what happened: the photo, the name, the state and the
+ * battery. Controls live in the earbuds bubble, which stays for as long as a headset is
+ * connected; a phone or a mouse just announces itself and goes.
+ *
+ * The state line reads the device itself rather than the event that brought the strip
+ * up, so a disconnect can never say "Connected", and a Reconnect pressed here shows
+ * "Connecting…" and then the result without a second announcement (a device returning
+ * inside BluetoothSource's flap window would not get one).
+ */
 Item {
     id: root
     anchors.fill: parent
 
-    property bool isExpanded: false
+    /**
+     * The device and the event, held through the fade-out: BluetoothSource clears both the
+     * moment it dismisses, and the strip would blank while it is still leaving.
+     */
+    property var device: null
+    property string action: "connected"
 
-    readonly property var device: GlobalStates.floatingNotchBtDevice
-    readonly property string action: GlobalStates.floatingNotchBtAction
-    readonly property string deviceName: device ? (device.name || device.alias || "Device") : ""
-    readonly property var activeDevice: device
-
-    function getDeviceImageSource(device) {
-        if (!device) return "";
-        let custom = Config.options.bluetoothDeviceImages.find(d => d.mac === device.address);
-        if (custom) {
-            return "file://" + Directories.shellConfig + "/bluetooth_images/" + custom.image;
+    function capture() {
+        if (!GlobalStates.floatingNotchBtDevice)
+            return;
+        root.device = GlobalStates.floatingNotchBtDevice;
+        root.action = GlobalStates.floatingNotchBtAction;
+    }
+    Component.onCompleted: root.capture()
+    Connections {
+        target: GlobalStates
+        function onFloatingNotchBtDeviceChanged() {
+            root.capture();
         }
-        return "";
+        function onFloatingNotchBtActionChanged() {
+            root.capture();
+        }
     }
 
-    readonly property string resolvedDeviceName: activeDevice ? (activeDevice.name || activeDevice.alias) : deviceName
-    readonly property string deviceIcon: activeDevice ? Icons.getBluetoothDeviceMaterialSymbol(activeDevice.icon || "") : "headphones"
-    readonly property string deviceImageSource: getDeviceImageSource(activeDevice)
-    readonly property bool hasCustomImage: deviceImageSource !== ""
+    readonly property string deviceName: root.device ? (root.device.name || root.device.alias || "") : ""
+    readonly property bool connecting: root.device !== null && root.device.state === BluetoothDeviceState.Connecting
+    readonly property bool isConnected: root.device ? root.device.connected : root.action === "connected"
+
+    readonly property var battery: root.isConnected ? EarbudsControlService.batteryInfo(root.device) : null
+    readonly property var budLevels: {
+        const info = root.battery;
+        if (!info || !info.available)
+            return null;
+        const left = info.components.find(c => c && c.id === "left" && c.available);
+        const right = info.components.find(c => c && c.id === "right" && c.available);
+        return (left && right) ? { left: left.level, right: right.level } : null;
+    }
+    readonly property var percent: root.isConnected ? EarbudsControlService.primaryBatteryPercent(root.device) : null
+    readonly property bool hasBattery: root.percent !== null
+
+    readonly property string imageSource: BluetoothDeviceImages.sourceFor(root.device)
+    readonly property real imageSize: 38
 
     RowLayout {
-        id: contractedLayout
         anchors.fill: parent
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
-        anchors.topMargin: 6
-        anchors.bottomMargin: 6
-        spacing: 10
-        visible: !root.isExpanded
+        anchors.leftMargin: 8
+        anchors.rightMargin: 16
+        spacing: 12
 
+        // The photo on a still cookie; greyed once the device is gone.
         Item {
-            id: iconContainer
-            Layout.preferredWidth: 48
-            Layout.preferredHeight: 48
+            Layout.preferredWidth: 44
+            Layout.preferredHeight: 44
             Layout.alignment: Qt.AlignVCenter
 
             MaterialCookie {
-                id: cookieShape
                 anchors.centerIn: parent
                 implicitSize: 44
-                color: Appearance.colors.colPrimaryContainer
-
-                RotationAnimation on rotation {
-                    from: 0; to: 360
-                    duration: 15000
-                    loops: Animation.Infinite
-                    running: true
-                }
+                sides: 9
+                color: root.isConnected ? Appearance.colors.colPrimaryContainer
+                    : Appearance.colors.colSurfaceContainerHighest
             }
 
-            Loader {
+            Image {
+                id: photo
                 anchors.centerIn: parent
-                active: root.hasCustomImage
-                sourceComponent: Image {
-                    source: root.deviceImageSource
-                    width: 44
-                    height: 44
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                    mipmap: true
-                }
+                width: root.imageSize
+                height: root.imageSize
+                source: root.imageSource
+                sourceSize: Qt.size(Math.ceil(root.imageSize * Screen.devicePixelRatio),
+                    Math.ceil(root.imageSize * Screen.devicePixelRatio))
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+                opacity: root.isConnected ? 1 : 0.45
+                visible: root.imageSource !== "" && status === Image.Ready
             }
 
-            Loader {
+            MaterialSymbol {
                 anchors.centerIn: parent
-                active: !root.hasCustomImage
-                sourceComponent: MaterialSymbol {
-                    text: root.deviceIcon
-                    iconSize: 28
-                    color: Appearance.colors.colOnPrimaryContainer
-                }
+                visible: !photo.visible
+                text: root.device ? Icons.getBluetoothDeviceMaterialSymbol(root.device.icon || "") : "bluetooth"
+                iconSize: 24
+                color: root.isConnected ? Appearance.colors.colOnPrimaryContainer
+                    : Appearance.colors.colOnSurfaceVariant
             }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignVCenter
-            spacing: 4
+            spacing: 1
 
             StyledText {
                 Layout.fillWidth: true
-                text: root.resolvedDeviceName !== "" ? root.resolvedDeviceName : Translation.tr("Bluetooth Device")
-                font.pixelSize: 18
-                font.weight: Font.Bold
+                text: root.deviceName !== "" ? root.deviceName : Translation.tr("Bluetooth device")
+                font.pixelSize: Appearance.font.pixelSize.normal
+                font.weight: Font.DemiBold
                 color: Appearance.colors.colOnSurface
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -102,339 +130,77 @@ Item {
             }
 
             RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
+                spacing: 5
 
                 MaterialSymbol {
-                    text: root.action === "connected" ? "bluetooth_connected" : "bluetooth_disabled"
-                    iconSize: 14
-                    color: root.action === "connected" ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
+                    text: root.isConnected ? "bluetooth_connected"
+                        : root.connecting ? "bluetooth_searching" : "bluetooth_disabled"
+                    iconSize: 15
+                    color: root.isConnected ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
                 }
 
                 StyledText {
-                    text: root.action === "connected" ? Translation.tr("Connected") : Translation.tr("Disconnected")
+                    text: root.isConnected ? Translation.tr("Connected")
+                        : root.connecting ? Translation.tr("Connecting…") : Translation.tr("Disconnected")
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colOnSurfaceVariant
                 }
-
-                Item { Layout.fillWidth: true }
-
-                RowLayout {
-                    visible: root.activeDevice ? root.activeDevice.batteryAvailable : false
-                    spacing: 4
-
-                    StyledProgressBar {
-                        Layout.preferredWidth: 40
-                        Layout.preferredHeight: 6
-                        valueBarHeight: 6
-                        from: 0
-                        to: 1
-                        value: root.activeDevice ? root.activeDevice.battery : 0
-                        highlightColor: {
-                            const battery = root.activeDevice ? root.activeDevice.battery : 0;
-                            if (battery <= 0.15) return Appearance.m3colors.m3error;
-                            return Appearance.colors.colPrimary;
-                        }
-                        trackColor: Appearance.colors.colSurfaceContainerHighest
-                    }
-
-                    StyledText {
-                        text: root.activeDevice ? Math.round(root.activeDevice.battery * 100) + "%" : ""
-                        font.pixelSize: Appearance.font.pixelSize.smaller
-                        font.weight: Font.Bold
-                        color: {
-                            const battery = root.activeDevice ? root.activeDevice.battery : 0;
-                            if (battery <= 0.15) return Appearance.m3colors.m3error;
-                            return Appearance.colors.colOnSurfaceVariant;
-                        }
-                    }
-                }
             }
         }
-    }
 
-    RowLayout {
-        id: expandedLayout
-        anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
-        anchors.topMargin: 12
-        anchors.bottomMargin: 12
-        spacing: 14
-        visible: root.isExpanded
-
-        Item {
-            Layout.preferredWidth: 72
-            Layout.preferredHeight: 72
+        // Connected: the battery. Gone: a way back.
+        RowLayout {
+            visible: root.isConnected && root.hasBattery
             Layout.alignment: Qt.AlignVCenter
-
-            MaterialCookie {
-                id: expandedCookie
-                anchors.centerIn: parent
-                implicitSize: 68
-                color: Appearance.colors.colPrimaryContainer
-
-                RotationAnimation on rotation {
-                    from: 0; to: 360
-                    duration: 15000
-                    loops: Animation.Infinite
-                    running: root.isExpanded
-                }
-            }
-
-            Loader {
-                anchors.centerIn: parent
-                active: root.hasCustomImage
-                sourceComponent: Image {
-                    source: root.deviceImageSource
-                    width: 52
-                    height: 52
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                    mipmap: true
-                }
-            }
-
-            Loader {
-                anchors.centerIn: parent
-                active: !root.hasCustomImage
-                sourceComponent: MaterialSymbol {
-                    text: root.deviceIcon
-                    iconSize: 32
-                    color: Appearance.colors.colOnPrimaryContainer
-                }
-            }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
             spacing: 6
 
             StyledText {
-                Layout.fillWidth: true
-                text: root.resolvedDeviceName !== "" ? root.resolvedDeviceName : Translation.tr("Bluetooth Device")
-                font.pixelSize: 20
+                text: root.budLevels ? `L ${root.budLevels.left} · R ${root.budLevels.right}` : `${root.percent}%`
+                font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: Font.Bold
-                color: Appearance.colors.colOnSurface
-                elide: Text.ElideRight
-                maximumLineCount: 1
-                wrapMode: Text.NoWrap
+                font.features: ({ "tnum": 1 })
+                color: (root.percent ?? 100) <= 15 ? Appearance.m3colors.m3error : Appearance.colors.colOnSurfaceVariant
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
+            StyledProgressBar {
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 5
+                valueBarHeight: 5
+                from: 0
+                to: 100
+                value: root.percent ?? 0
+                highlightColor: (root.percent ?? 100) <= 15 ? Appearance.m3colors.m3error : Appearance.colors.colPrimary
+                trackColor: Appearance.colors.colSurfaceContainerHighest
+            }
+        }
+
+        RippleButton {
+            visible: !root.isConnected && root.device !== null
+            enabled: !root.connecting
+            Layout.alignment: Qt.AlignVCenter
+            implicitHeight: 32
+            implicitWidth: reconnectRow.implicitWidth + 26
+            buttonRadius: Appearance.rounding.full
+            colBackground: Appearance.colors.colPrimaryContainer
+            colBackgroundHover: Appearance.colors.colPrimaryContainerHover
+            colRipple: Appearance.colors.colPrimaryContainerActive
+            opacity: root.connecting ? 0.6 : 1
+            onClicked: root.device?.connect()
+
+            contentItem: RowLayout {
+                id: reconnectRow
+                spacing: 5
 
                 MaterialSymbol {
-                    text: root.action === "connected" ? "bluetooth_connected" : "bluetooth_disabled"
-                    iconSize: 14
-                    color: root.action === "connected" ? Appearance.colors.colPrimary : Appearance.colors.colOnSurfaceVariant
+                    text: "bluetooth_connected"
+                    iconSize: 16
+                    color: Appearance.colors.colOnPrimaryContainer
                 }
-
                 StyledText {
-                    text: root.action === "connected" ? Translation.tr("Connected") : Translation.tr("Disconnected")
+                    text: Translation.tr("Reconnect")
                     font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnSurfaceVariant
-                }
-
-                Item { Layout.fillWidth: true }
-
-                RowLayout {
-                    visible: root.activeDevice ? root.activeDevice.batteryAvailable : false
-                    spacing: 6
-
-                    StyledProgressBar {
-                        Layout.preferredWidth: 60
-                        Layout.preferredHeight: 8
-                        valueBarHeight: 8
-                        from: 0
-                        to: 1
-                        value: root.activeDevice ? root.activeDevice.battery : 0
-                        highlightColor: {
-                            const battery = root.activeDevice ? root.activeDevice.battery : 0;
-                            if (battery <= 0.15) return Appearance.m3colors.m3error;
-                            return Appearance.colors.colPrimary;
-                        }
-                        trackColor: Appearance.colors.colSurfaceContainerHighest
-                    }
-
-                    StyledText {
-                        text: root.activeDevice ? Math.round(root.activeDevice.battery * 100) + "%" : ""
-                        font.pixelSize: Appearance.font.pixelSize.small
-                        font.weight: Font.Bold
-                        color: {
-                            const battery = root.activeDevice ? root.activeDevice.battery : 0;
-                            if (battery <= 0.15) return Appearance.m3colors.m3error;
-                            return Appearance.colors.colOnSurface;
-                        }
-                    }
-                }
-            }
-
-            Loader {
-                active: root.activeDevice && (SoundcoreService.isHeadsetSupported(root.activeDevice) || BudsService.isHeadsetSupported(root.activeDevice))
-                Layout.fillWidth: true
-                sourceComponent: RowLayout {
-                    spacing: 6
-
-                    readonly property var service: {
-                        if (SoundcoreService.isHeadsetSupported(root.activeDevice)) return SoundcoreService;
-                        if (BudsService.isHeadsetSupported(root.activeDevice)) return BudsService;
-                        return null;
-                    }
-                    readonly property string currentMode: service ? service.getModeForMac(root.activeDevice.address) : "Normal"
-
-                    RippleButton {
-                        id: ancBtn
-                        implicitWidth: 26
-                        implicitHeight: 26
-                        buttonRadius: 13
-                        colBackground: parent.currentMode === "NoiseCanceling" ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHighest
-                        colBackgroundHover: parent.currentMode === "NoiseCanceling" ? Appearance.colors.colPrimaryHover : Appearance.colors.colSurfaceContainerHighestHover
-                        onClicked: parent.service.setMode(root.activeDevice.address, "NoiseCanceling")
-
-                        MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: "noise_control_off"
-                            iconSize: 14
-                            color: ancBtn.colBackground === Appearance.colors.colPrimary ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
-                        }
-                    }
-
-                    RippleButton {
-                        id: normalBtn
-                        implicitWidth: 26
-                        implicitHeight: 26
-                        buttonRadius: 13
-                        colBackground: parent.currentMode === "Normal" ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHighest
-                        colBackgroundHover: parent.currentMode === "Normal" ? Appearance.colors.colPrimaryHover : Appearance.colors.colSurfaceContainerHighestHover
-                        onClicked: parent.service.setMode(root.activeDevice.address, "Normal")
-
-                        MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: "hearing"
-                            iconSize: 14
-                            color: normalBtn.colBackground === Appearance.colors.colPrimary ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
-                        }
-                    }
-
-                    RippleButton {
-                        id: transBtn
-                        implicitWidth: 26
-                        implicitHeight: 26
-                        buttonRadius: 13
-                        colBackground: parent.currentMode === "Transparency" ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHighest
-                        colBackgroundHover: parent.currentMode === "Transparency" ? Appearance.colors.colPrimaryHover : Appearance.colors.colSurfaceContainerHighestHover
-                        onClicked: parent.service.setMode(root.activeDevice.address, "Transparency")
-
-                        MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: "visibility"
-                            iconSize: 14
-                            color: transBtn.colBackground === Appearance.colors.colPrimary ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
-                        }
-                    }
-                }
-            }
-
-            Item { Layout.fillHeight: true }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 30
-                    radius: Appearance.rounding.full
-                    color: disconnectMa.containsMouse
-                        ? Appearance.colors.colErrorContainerHover
-                        : Appearance.m3colors.m3errorContainer
-
-                    scale: disconnectMa.pressed ? 0.95 : (disconnectMa.containsMouse ? 1.02 : 1.0)
-
-                    Behavior on color {
-                        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                    }
-                    Behavior on scale { NumberAnimation { duration: 150 } }
-
-                    RowLayout {
-                        anchors.centerIn: parent
-                        spacing: 4
-                        MaterialSymbol {
-                            text: "bluetooth_disabled"
-                            iconSize: 14
-                            color: Appearance.m3colors.m3onErrorContainer
-                        }
-                        StyledText {
-                            text: Translation.tr("Disconnect")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            font.weight: Font.Medium
-                            color: Appearance.m3colors.m3onErrorContainer
-                        }
-                    }
-
-                    MouseArea {
-                        id: disconnectMa
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        hoverEnabled: true
-                        onClicked: {
-                            if (root.activeDevice) {
-                                root.activeDevice.connecting = false;
-                                root.activeDevice.connected = false;
-                            }
-                            GlobalStates.floatingNotchBtDevice = null;
-                            GlobalStates.floatingNotchBtAction = "connected";
-                            GlobalStates.floatingNotchBtNotifActive = false;
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 30
-                    radius: Appearance.rounding.full
-                    color: settingsMa.containsMouse
-                        ? Appearance.colors.colSurfaceContainerHighestHover
-                        : Appearance.colors.colSurfaceContainerHighest
-
-                    scale: settingsMa.pressed ? 0.95 : (settingsMa.containsMouse ? 1.02 : 1.0)
-
-                    Behavior on color {
-                        animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
-                    }
-                    Behavior on scale { NumberAnimation { duration: 150 } }
-
-                    RowLayout {
-                        anchors.centerIn: parent
-                        spacing: 4
-                        MaterialSymbol {
-                            text: "settings"
-                            iconSize: 14
-                            color: Appearance.colors.colOnSurface
-                        }
-                        StyledText {
-                            text: Translation.tr("Settings")
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                            font.weight: Font.Medium
-                            color: Appearance.colors.colOnSurface
-                        }
-                    }
-
-                    MouseArea {
-                        id: settingsMa
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        hoverEnabled: true
-                        onClicked: {
-                            GlobalStates.floatingNotchBtDevice = null;
-                            GlobalStates.floatingNotchBtAction = "connected";
-                            GlobalStates.floatingNotchBtNotifActive = false;
-                            Quickshell.execDetached(["blueman-manager"]);
-                        }
-                    }
+                    font.weight: Font.DemiBold
+                    color: Appearance.colors.colOnPrimaryContainer
                 }
             }
         }

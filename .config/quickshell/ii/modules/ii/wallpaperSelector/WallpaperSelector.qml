@@ -2,79 +2,49 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.common.functions
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
-import Quickshell.Wayland
 import Quickshell.Hyprland
 
 Scope {
     id: root
 
-    Loader {
+    RetainedLoader {
         id: wallpaperSelectorLoader
-        active: GlobalStates.wallpaperSelectorOpen
+        // The island draws the picker itself when it owns it; two surfaces showing the
+        // same browser is the duplicate-surface bug. See IslandPolicy.ownsWallpaper.
+        requested: GlobalStates.wallpaperSelectorOpen && !GlobalStates.islandOwnsWallpaper
+        retainFor: 400
+        asynchronous: false
 
-        sourceComponent: PanelWindow {
-            id: panelWindow
-            readonly property HyprlandMonitor monitor: Hyprland.monitorFor(panelWindow.screen)
-            property bool monitorIsFocused: (Hyprland.focusedMonitor?.id == monitor?.id)
-
-            exclusionMode: ExclusionMode.Ignore
-            WlrLayershell.namespace: "quickshell:wallpaperSelector"
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
-            color: "transparent"
-
-            anchors.top: true
-            margins {
-                top: Config?.options.bar.vertical ? Appearance.sizes.hyprlandGapsOut : Appearance.sizes.barHeight + Appearance.sizes.hyprlandGapsOut
-            }
-
-            mask: Region {
-                item: content
-            }
-
-            implicitHeight: Appearance.sizes.wallpaperSelectorHeight
-            implicitWidth: Appearance.sizes.wallpaperSelectorWidth
-
-            Component.onCompleted: {
-                GlobalFocusGrab.addDismissable(panelWindow);
-            }
-            Component.onDestruction: {
-                GlobalFocusGrab.removeDismissable(panelWindow);
-            }
-            Connections {
-                target: GlobalFocusGrab
-                function onDismissed() {
-                    GlobalStates.wallpaperSelectorOpen = false;
-                }
-            }
-
-            WallpaperSelectorContent {
-                id: content
-                anchors {
-                    fill: parent
-                }
-            }
-        }
+        source: active ? Qt.resolvedUrl("WallpaperSelectorWindow.qml") : ""
     }
 
-    function toggleWallpaperSelector() {
+    function toggleWallpaperSelector(target = "desktop") {
         if (Config.options.wallpaperSelector.useSystemFileDialog) {
-            Wallpapers.openFallbackPicker(Appearance.m3colors.darkmode);
+            Wallpapers.openFallbackPicker(Appearance.m3colors.darkmode, target === "lockscreen");
             return;
         }
-        GlobalStates.wallpaperSelectorOpen = !GlobalStates.wallpaperSelectorOpen
+        if (!GlobalStates.wallpaperSelectorOpen) {
+            GlobalStates.wallpaperSelectorTarget = target;
+        }
+        GlobalStates.wallpaperSelectorOpen = !GlobalStates.wallpaperSelectorOpen;
     }
 
     IpcHandler {
         target: "wallpaperSelector"
 
         function toggle(): void {
-            root.toggleWallpaperSelector();
+            root.toggleWallpaperSelector("desktop");
+        }
+
+        function toggleLockscreen(): void {
+            root.toggleWallpaperSelector("lockscreen");
+        }
+
+        function toggleLightmode(): void {
+            root.toggleWallpaperSelector("lightmode");
         }
 
         function random(): void {

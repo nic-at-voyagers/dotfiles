@@ -5,55 +5,116 @@ import QtQuick.Layouts
 import Quickshell
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.ii.editMode
+import qs.modules.settings.configs.bar
 import qs.services
 
-// Root Item wraps the scrollable page + the slide-in sub-page overlay.
-// The `contentY` alias lets settings.qml search-scroll still work.
+/**
+ * Settings → Bar.
+ *
+ * Where the bar sits and how big it is, drawn rather than listed: the edge picked on a
+ * drawing of the screen, the height in big digits with a gauge, the shell mode as one
+ * sliding track, and the auto-hide trigger as cards that draw their zone. The look and
+ * the layout are a card each that shows what is behind it. Plain behaviour stays in the
+ * original switches. Search indexes sections/BarPlacementSection.qml for all of it.
+ */
 Item {
     id: barConfigRoot
+    anchors.fill: parent
 
     property alias contentY: page.contentY
-    // ── Active sub-page URL ("" = none) ───────────────────────────────────
     property alias activeSubPage: subPageOverlay.activeSubPage
 
+    readonly property real gap: 12
+    readonly property real wideBreak: 620
+    readonly property real entryBreak: 720
+    readonly property real entryHeight: 204
+    readonly property real entryCompactHeight: 92
+
+    readonly property var bar: Config.options.bar
+
     property string autoSwitchNoticeMessage: ""
+    // The island hangs from the top edge of a horizontal bar: hiding the bar under it
+    // leaves a floating island with nothing to retract into and stacks the reveal
+    // strip against the island's own hover region. Auto-hide is the island's setting
+    // (`floatingNotch.autoHide`), not the bar's, while this combination is on.
+    readonly property bool islandOwnsTopEdge: (barConfigRoot.bar.floatingNotch.enable
+        || barConfigRoot.bar.floatingNotch.centerInBar) && !barConfigRoot.bar.vertical
+    readonly property bool autoHideLocked: ShellModePolicy.barPositionLocked || barConfigRoot.islandOwnsTopEdge
+    readonly property bool tablet: Config.options.panelFamily === "tablet"
+
+    readonly property var layouts: barConfigRoot.bar.layouts
+    readonly property int barWidgetCount: (barConfigRoot.layouts.left?.length ?? 0)
+        + (barConfigRoot.layouts.center?.length ?? 0)
+        + (barConfigRoot.layouts.right?.length ?? 0)
+
+    readonly property var cornerNames: [Translation.tr("Hug"), Translation.tr("Float"), Translation.tr("Rect"), Translation.tr("Island")]
+    readonly property var backgroundNames: [Translation.tr("Transparent"), Translation.tr("Visible"), Translation.tr("Adaptive"), Translation.tr("Islands")]
+    readonly property var groupNames: [Translation.tr("Pills"), Translation.tr("Island groups"), Translation.tr("No groups")]
+
+    readonly property var revealPresets: [
+        { "value": "instant", "label": Translation.tr("Instant"), "width": 6, "delay": 0 },
+        { "value": "dwell", "label": Translation.tr("Hold"), "width": 16, "delay": 250 },
+        { "value": "wide", "label": Translation.tr("Wide edge"), "width": 32, "delay": 0 },
+        { "value": "cautious", "label": Translation.tr("Cautious"), "width": 32, "delay": 250 }
+    ]
 
     Timer {
         id: autoSwitchNoticeTimer
         interval: 6000
-        repeat: false
-        onTriggered: {
-            barConfigRoot.autoSwitchNoticeMessage = "";
-        }
+        onTriggered: barConfigRoot.autoSwitchNoticeMessage = ""
     }
 
     function triggerAutoSwitchNotice(msg: string) {
-        autoSwitchNoticeMessage = msg;
+        barConfigRoot.autoSwitchNoticeMessage = msg;
         autoSwitchNoticeTimer.restart();
+    }
+
+    function openSubPage(file) {
+        barConfigRoot.activeSubPage = Qt.resolvedUrl("widgets/" + file);
     }
 
     function openWidgetPage(componentId) {
         page.openWidgetPage(componentId);
     }
 
-    // ── Main content page ─────────────────────────────────────────────────
+    function setPosition(value) {
+        const isVertical = (value & 2) !== 0;
+        const isBottom = (value & 1) !== 0;
+        if (!isVertical && !isBottom && barConfigRoot.bar.floatingNotch.enable)
+            barConfigRoot.triggerAutoSwitchNotice(Translation.tr("Floating Dynamic Island is not supported with the bar at the Top. It was automatically disabled."));
+        if (!isVertical && barConfigRoot.bar.cornerStyle === 3 && Config.options.sidebar.sidebarStyle === "connect")
+            barConfigRoot.triggerAutoSwitchNotice(Translation.tr("Dynamic Island is only supported in vertical orientation in Connect mode. Shell mode was automatically switched to Default."));
+        ShellModePolicy.setBarPosition(value);
+    }
+
+    /** Glyphs of the first widgets of a layout list, from the registry. */
+    function glyphsOf(list, count) {
+        const out = [];
+        for (const entry of (list ?? [])) {
+            const info = BarComponentRegistry.getComponent(entry.id);
+            if (info && info.icon)
+                out.push(info.icon);
+            if (out.length >= count)
+                break;
+        }
+        return out;
+    }
+
     ContentPage {
         id: page
 
         function openWidgetPage(componentId) {
             const compInfo = BarComponentRegistry.getComponent(componentId);
-            if (compInfo) {
-                if (typeof compInfo.pageId !== "undefined") {
-                    var win = barConfigRoot.QsWindow.window;
-                    if (win && win.pageIndexById !== undefined) {
-                        if (compInfo.sectionTitle)
-                            win.pendingSectionHighlight = Translation.tr(compInfo.sectionTitle);
-
-                        win.currentPage = win.pageIndexById(compInfo.pageId);
-                    }
-                } else if (compInfo.configPage) {
-                    barConfigRoot.activeSubPage = Qt.resolvedUrl("widgets/" + compInfo.configPage);
+            if (!compInfo)
+                return;
+            if (typeof compInfo.pageId !== "undefined") {
+                const win = barConfigRoot.QsWindow.window?.settingsController;
+                if (win && win.pageIndexById !== undefined) {
+                    win.openDestination(win.pageIndexById(compInfo.pageId), "", compInfo.sectionTitle ? Translation.tr(compInfo.sectionTitle) : "");
                 }
+            } else if (compInfo.configPage) {
+                barConfigRoot.activeSubPage = Qt.resolvedUrl("widgets/" + compInfo.configPage);
             }
         }
 
@@ -62,679 +123,411 @@ Item {
         opacity: subPageOverlay.slideProgress
         visible: opacity > 0
 
-        // ── Shell mode ────────────────────────────────────────────────────
+        // ── Where it sits ─────────────────────────────────────────────────
         ContentSection {
-            icon: "phone_android"
-            title: Translation.tr("Shell mode")
+            icon: "space_bar"
+            title: Translation.tr("Bar basics & placement")
 
-            ContentSubsection {
-                title: Translation.tr("Style")
-                icon: "style"
+            Item {
+                id: placement
                 Layout.fillWidth: true
 
-                // Locked to Default when centerInBar active
-                NoticeBox {
-                    Layout.fillWidth: true
-                    visible: ShellModePolicy.barPositionLocked
-                    materialIcon: "lock"
-                    text: Translation.tr("Shell mode is locked to Default while 'Dynamic Island in bar center' is active. The search runs independently of the Dynamic Island in this mode.")
-                }
+                readonly property bool wide: width >= (barConfigRoot.bar.vertical ? 820 : barConfigRoot.wideBreak)
+                // Position beside the size on a wide page, above it on a narrow one; the
+                // shell mode spans the row under both.
+                readonly property real positionWidth: placement.wide
+                    ? Math.round((width - barConfigRoot.gap) * (barConfigRoot.bar.vertical ? 0.44 : 0.55))
+                    : width
+                readonly property real sideX: placement.wide ? placement.positionWidth + barConfigRoot.gap : 0
+                readonly property real sideY: placement.wide ? 0 : positionCard.height + barConfigRoot.gap
+                readonly property real topRowHeight: placement.wide ? Math.max(positionCard.height, dials.height) : placement.sideY + dials.height
 
-                ConfigSelectionArray {
-                    id: shellStyleSelector
+                implicitHeight: placement.topRowHeight + barConfigRoot.gap + modeToggle.implicitHeight
 
-                    currentValue: Config.options.sidebar.sidebarStyle
-                    onSelected: (newValue) => {
-                        if (newValue === "connect" && Config.options.bar.cornerStyle === 3 && !Config.options.bar.vertical) {
-                            barConfigRoot.triggerAutoSwitchNotice(Translation.tr("Dynamic Island at top/bottom is incompatible with Connect mode. Bar corner style was automatically set to Hug."));
+                // Position: Edit Mode's chips, on a slab like the panel they come from.
+                Rectangle {
+                    id: positionCard
+                    width: placement.positionWidth
+                    height: placement.wide ? Math.max(positionChips.implicitHeight + 28, dials.height) : positionChips.implicitHeight + 28
+                    radius: Appearance.rounding.verylarge
+                    color: Appearance.colors.colLayer1
+
+                    EditOptionChips {
+                        id: positionChips
+                        anchors {
+                            left: parent.left
+                            right: parent.right
+                            verticalCenter: parent.verticalCenter
+                            margins: 14
                         }
-                        ShellModePolicy.setMode(newValue);
-                    }
-                    options: {
-                        var opts = [{
-                            "displayName": Translation.tr("Default"),
-                            "icon": "view_sidebar",
-                            "value": "default"
-                        }, {
-                            "displayName": Translation.tr("Connect"),
-                            "icon": "phone_android",
-                            "value": "connect",
-                            "enabled": ShellModePolicy.canSelectConnect
-                        }];
-                        opts[0].enabled = ShellModePolicy.canSelectDefault;
-
-                        return opts;
+                        compact: false
+                        enabled: !barConfigRoot.tablet
+                        label: Translation.tr("Position")
+                        currentValue: barConfigRoot.tablet ? 0 : (barConfigRoot.bar.bottom ? 1 : 0) | (barConfigRoot.bar.vertical ? 2 : 0)
+                        options: {
+                            const locked = ShellModePolicy.barPositionLocked || barConfigRoot.tablet;
+                            return [
+                                { "displayName": Translation.tr("Top"), "icon": "arrow_upward", "value": 0 },
+                                { "displayName": Translation.tr("Left"), "icon": "arrow_back", "value": 2, "enabled": !locked },
+                                { "displayName": Translation.tr("Bottom"), "icon": "arrow_downward", "value": 1, "enabled": !locked },
+                                { "displayName": Translation.tr("Right"), "icon": "arrow_forward", "value": 3, "enabled": !locked }
+                            ];
+                        }
+                        onSelected: value => barConfigRoot.setPosition(value)
                     }
                 }
 
+                Row {
+                    id: dials
+                    x: placement.sideX
+                    y: placement.sideY
+                    width: placement.width - placement.sideX
+                    spacing: barConfigRoot.gap
+                    readonly property int count: barConfigRoot.bar.vertical ? 2 : 1
+                    readonly property real cell: (width - spacing * (count - 1)) / count
+                    height: heightDial.implicitHeight
+
+                    BarSizeDial {
+                        id: heightDial
+                        width: dials.cell
+                        caption: Translation.tr("Bar height")
+                        symbol: "height"
+                        value: barConfigRoot.bar.sizes.height
+                        from: 30
+                        to: 50
+                        onMoved: next => Config.options.bar.sizes.height = next
+                    }
+                    BarSizeDial {
+                        visible: barConfigRoot.bar.vertical
+                        width: dials.cell
+                        caption: Translation.tr("Bar width")
+                        symbol: "width"
+                        value: barConfigRoot.bar.sizes.width
+                        from: 30
+                        to: 50
+                        onMoved: next => Config.options.bar.sizes.width = next
+                    }
+                }
+
+                BarModeToggle {
+                    id: modeToggle
+                    y: placement.topRowHeight + barConfigRoot.gap
+                    width: placement.width
+                    currentValue: Config.options.sidebar.sidebarStyle
+                    options: [
+                        {
+                            "value": "default",
+                            "label": Translation.tr("Default"),
+                            "caption": Translation.tr("Bar, search and sidebars as separate panels"),
+                            "icon": "view_sidebar",
+                            "shape": MaterialShape.Shape.Cookie9Sided,
+                            "enabled": ShellModePolicy.canSelectDefault
+                        },
+                        {
+                            "value": "connect",
+                            "label": Translation.tr("Connect"),
+                            "caption": Translation.tr("Bar, search and sidebars join into one panel"),
+                            "icon": "link",
+                            "shape": MaterialShape.Shape.Clover4Leaf,
+                            "enabled": ShellModePolicy.canSelectConnect
+                        }
+                    ]
+                    onSelected: value => ShellModePolicy.setMode(value)
+                }
             }
 
-            NoticeBox {
+            // Why something above is locked, one line each.
+            ColumnLayout {
                 Layout.fillWidth: true
-                visible: barConfigRoot.autoSwitchNoticeMessage.length > 0
-                materialIcon: "info"
-                text: barConfigRoot.autoSwitchNoticeMessage
-            }
+                Layout.topMargin: visibleChildren.length > 0 ? 4 : 0
+                spacing: 4
 
-            NoticeBox {
-                Layout.fillWidth: true
-                visible: ShellModePolicy.defaultBlockedReasonKey.length > 0
-                materialIcon: "water_drop"
-                text: Translation.tr(ShellModePolicy.defaultBlockedReasonKey)
-
-                ShortcutBox {
+                BarHint {
+                    visible: barConfigRoot.autoSwitchNoticeMessage.length > 0
+                    icon: "info"
+                    text: barConfigRoot.autoSwitchNoticeMessage
+                }
+                BarHint {
+                    visible: barConfigRoot.tablet
+                    icon: "tablet_android"
+                    text: Translation.tr("Tablet mode keeps the bar at the top.")
+                }
+                BarHint {
+                    visible: !barConfigRoot.tablet && ShellModePolicy.barPositionLocked
+                    icon: "lock"
+                    text: Translation.tr("Top and Default only while the island sits in the bar centre.")
+                    linkText: Translation.tr("Island")
+                    targetPageId: "dynamicIsland"
+                    targetSectionTitle: Translation.tr("Dynamic Island in Bar Center")
+                }
+                BarHint {
+                    visible: ShellModePolicy.connectBlockedReasonKey.length > 0 && !ShellModePolicy.barPositionLocked
+                    icon: "lock"
+                    text: Translation.tr(ShellModePolicy.connectBlockedReasonKey)
+                }
+                BarHint {
+                    visible: ShellModePolicy.defaultBlockedReasonKey.length > 0
+                    icon: "lock"
+                    text: Translation.tr(ShellModePolicy.defaultBlockedReasonKey)
+                    linkText: Translation.tr("Island")
                     targetPageId: "dynamicIsland"
                     targetSectionTitle: Translation.tr("Floating Dynamic Island")
-                    materialIcon: "arrow_forward"
-                    text: Translation.tr("Go to Dynamic Island settings")
-                    linkText: Translation.tr("Go there")
                 }
-
             }
-
-            NoticeBox {
-                Layout.fillWidth: true
-                visible: Config.options.bar.autoHide.enable
-                text: Translation.tr("Bar auto-hide is not supported by Search Connect Mode yet. Disable auto-hide to use the drop search.")
-            }
-
         }
 
-        // ── Position and Style ───────────────────────────────────────────
+        // ── Hiding ────────────────────────────────────────────────────────
+        ContentSection {
+            icon: "visibility_off"
+            title: Translation.tr("Auto-hide")
+
+            BarPair {
+                id: pair1
+                ConfigSwitch {
+                    groupHorizontal: pair1.horizontal
+                    buttonIcon: "visibility_off"
+                    text: Translation.tr("Automatically hide")
+                    checked: barConfigRoot.bar.autoHide.enable
+                    enabled: !barConfigRoot.autoHideLocked
+                    onCheckedChanged: Config.options.bar.autoHide.enable = checked
+                    StyledToolTip {
+                        text: barConfigRoot.autoHideLocked
+                            ? Translation.tr("Auto-hide is locked while the Dynamic Island is active on a horizontal bar; the island has its own auto-hide.")
+                            : Translation.tr("Automatically hide the bar when not in use")
+                    }
+                }
+                ConfigSwitch {
+                    groupHorizontal: pair1.horizontal
+                    buttonIcon: "keyboard"
+                    text: Translation.tr("Reveal with Super key")
+                    enabled: barConfigRoot.bar.autoHide.enable
+                    checked: barConfigRoot.bar.autoHide.showWhenPressingSuper.enable
+                    onCheckedChanged: Config.options.bar.autoHide.showWhenPressingSuper.enable = checked
+                    StyledToolTip {
+                        text: Translation.tr("Temporarily reveals the bar while holding the Super/Windows key")
+                    }
+                }
+            }
+
+            BarRevealPicker {
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                visible: barConfigRoot.bar.autoHide.enable
+                presets: barConfigRoot.revealPresets
+                currentWidth: barConfigRoot.bar.autoHide.hoverRegionWidth
+                currentDelay: barConfigRoot.bar.autoHide.hoverDelay
+                onSelected: preset => {
+                    Config.options.bar.autoHide.mode = preset.value;
+                    Config.options.bar.autoHide.hoverRegionWidth = preset.width;
+                    Config.options.bar.autoHide.hoverDelay = preset.delay;
+                }
+            }
+
+            BarPair {
+                id: pair2
+                Layout.topMargin: 4
+                visible: barConfigRoot.bar.autoHide.enable
+                ConfigSpinBox {
+                    groupHorizontal: pair2.horizontal
+                    icon: "straighten"
+                    text: Translation.tr("Trigger area (px)")
+                    from: 2
+                    to: 64
+                    stepSize: 2
+                    value: barConfigRoot.bar.autoHide.hoverRegionWidth
+                    onValueChanged: Config.options.bar.autoHide.hoverRegionWidth = value
+                    StyledToolTip {
+                        text: Translation.tr("Width of the interactive edge zone that detects the pointer")
+                    }
+                }
+                ConfigSpinBox {
+                    groupHorizontal: pair2.horizontal
+                    icon: "hourglass_top"
+                    text: Translation.tr("Hold delay (ms)")
+                    from: 0
+                    to: 1000
+                    stepSize: 50
+                    value: barConfigRoot.bar.autoHide.hoverDelay
+                    onValueChanged: Config.options.bar.autoHide.hoverDelay = value
+                    StyledToolTip {
+                        text: Translation.tr("Delay in milliseconds the pointer must stay on the edge before the bar reveals")
+                    }
+                }
+            }
+
+            BarHint {
+                Layout.topMargin: 4
+                visible: barConfigRoot.bar.autoHide.enable && ShellModePolicy.connectModeActive
+                icon: "travel_explore"
+                text: Translation.tr("Connect's drop search needs the bar on screen.")
+            }
+        }
+
+        // ── Its look and its contents ─────────────────────────────────────
         ContentSection {
             icon: "palette"
-            title: Translation.tr("Position and Style")
+            title: Translation.tr("Look & layout")
 
-            ContentSubsection {
-                title: Translation.tr("Bar position")
-                icon: "dock"
-
-                // Locked when centerInBar: must be Top
-                NoticeBox {
-                    Layout.fillWidth: true
-                    visible: ShellModePolicy.barPositionLocked
-                    materialIcon: "lock"
-                    text: Translation.tr("Bar position is locked to Top while 'Dynamic Island in bar center' is active. Disable that feature first to change position.")
-                }
-
-                ConfigSelectionArray {
-                    currentValue: (Config.options.bar.bottom ? 1 : 0) | (Config.options.bar.vertical ? 2 : 0)
-                    onSelected: (newValue) => {
-                        const isVertical = (newValue & 2) !== 0;
-                        if (!isVertical && Config.options.bar.cornerStyle === 3 && Config.options.sidebar.sidebarStyle === "connect") {
-                            barConfigRoot.triggerAutoSwitchNotice(Translation.tr("Dynamic Island is only supported in vertical orientation in Connect mode. Shell mode was automatically switched to Default."));
-                        }
-                        ShellModePolicy.setBarPosition(newValue);
-                    }
-                    options: {
-                        const locked = ShellModePolicy.barPositionLocked;
-                        return [{
-                            "displayName": Translation.tr("Top"),
-                            "icon": "arrow_upward",
-                            "value": 0
-                        }, {
-                            "displayName": Translation.tr("Left"),
-                            "icon": "arrow_back",
-                            "value": 2,
-                            "enabled": !locked
-                        }, {
-                            "displayName": Translation.tr("Bottom"),
-                            "icon": "arrow_downward",
-                            "value": 1,
-                            "enabled": !locked
-                        }, {
-                            "displayName": Translation.tr("Right"),
-                            "icon": "arrow_forward",
-                            "value": 3,
-                            "enabled": !locked
-                        }];
-                    }
-                }
-            }
-
-            ContentSubsectionLabel {
-                text: Translation.tr("Bar dimensions")
-                Layout.topMargin: 4
-            }
-
-            ConfigSpinBox {
-                icon: "height"
-                text: Translation.tr("Bar height")
-                value: Config.options.bar.sizes.height
-                from: 30
-                to: 50
-                stepSize: 1
-                onValueChanged: {
-                    Config.options.bar.sizes.height = value;
-                }
-            }
-
-            ConfigSpinBox {
-                visible: Config.options.bar.vertical
-                icon: "width"
-                text: Translation.tr("Bar width")
-                value: Config.options.bar.sizes.width
-                from: 30
-                to: 50
-                stepSize: 1
-                onValueChanged: {
-                    Config.options.bar.sizes.width = value;
-                }
-            }
-
-            ContentSubsection {
-                title: Translation.tr("Corner style")
-                icon: "rounded_corner"
-
-                NoticeBox {
-                    Layout.fillWidth: true
-                    visible: Config.options.bar.barBackgroundStyle === 3 && (Config.options.bar.cornerStyle === 2 || Config.options.bar.cornerStyle === 3)
-                    materialIcon: "grid_view"
-                    text: Translation.tr("Rect and Dynamic Island corner styles are incompatible with Islands background. Only Hug and Float are available while Islands is active.")
-                }
-
-                ConfigSelectionArray {
-                    id: cornerStyleSelector
-
-                    currentValue: Config.options.bar.cornerStyle
-                    onSelected: (newValue) => {
-                        if (newValue === 3 && !Config.options.bar.vertical && Config.options.sidebar.sidebarStyle === "connect") {
-                            barConfigRoot.triggerAutoSwitchNotice(Translation.tr("Dynamic Island at top/bottom cannot be used in Connect mode. Shell mode was automatically switched to Default."));
-                            Config.options.sidebar.sidebarStyle = "default";
-                        }
-                        Config.options.bar.cornerStyle = newValue;
-                    }
-                    options: {
-                        var opts = [{
-                            "displayName": Translation.tr("Hug"),
-                            "icon": "line_curve",
-                            "value": 0
-                        }, {
-                            "displayName": Translation.tr("Float"),
-                            "icon": "page_header",
-                            "value": 1
-                        }, {
-                            "displayName": Translation.tr("Rect"),
-                            "icon": "toolbar",
-                            "value": 2
-                        }, {
-                            "displayName": Translation.tr("Dynamic Island"),
-                            "icon": "water_drop",
-                            "value": 3
-                        }];
-                        if (Config.options.bar.barBackgroundStyle === 3) {
-                            opts[2].enabled = false;
-                            opts[3].enabled = false;
-                        }
-                        return opts;
-                    }
-                }
-            }
-
-            ConfigSwitch {
-                visible: Config.options.bar.cornerStyle === 1
-                buttonIcon: "shadow"
-                text: Translation.tr("Show shadow in Float style")
-                checked: Config.options.bar.floatStyleShadow ?? true
-                onCheckedChanged: {
-                    Config.options.bar.floatStyleShadow = checked;
-                }
-                StyledToolTip {
-                    text: Translation.tr("Shows a subtle drop shadow behind the bar when floating.")
-                }
-            }
-
-            ContentSubsectionLabel {
-                text: Translation.tr("Dynamic Island behavior")
-                visible: Config.options.bar.cornerStyle === 3
-                Layout.topMargin: 4
-            }
-
-            ConfigSwitch {
-                buttonIcon: "auto_fix"
-                text: Translation.tr("Auto spacing")
-                visible: Config.options.bar.cornerStyle === 3
-                checked: Config.options.bar.dynamicIslandLoadBalance
-                onCheckedChanged: {
-                    Config.options.bar.dynamicIslandLoadBalance = checked;
-                }
-            }
-
-            ConfigSlider {
-                buttonIcon: "space_bar"
-                text: Translation.tr("Dynamic Island spacing")
-                visible: Config.options.bar.cornerStyle === 3 && !Config.options.bar.dynamicIslandLoadBalance
-                usePercentTooltip: false
-                from: Config.options.bar.vertical ? 16 : 48
-                to: Config.options.bar.vertical ? 100 : 250
-                stepSize: 1
-                value: Config.options.bar.vertical ? Config.options.bar.dynamicIslandSpacingVertical : Config.options.bar.dynamicIslandSpacingHorizontal
-                onValueChanged: {
-                    if (Config.options.bar.vertical)
-                        Config.options.bar.dynamicIslandSpacingVertical = value;
-                    else
-                        Config.options.bar.dynamicIslandSpacingHorizontal = value;
-                }
-            }
-
-            ContentSubsection {
-                title: Translation.tr("Group style")
-                icon: "group_work"
-                tooltip: Translation.tr("Island style makes the group background opaque when bar is transparent")
-
-                ConfigSelectionArray {
-                    currentValue: Config.options.bar.barGroupStyle
-                    onSelected: (newValue) => {
-                        Config.options.bar.barGroupStyle = newValue;
-                    }
-                    options: [{
-                        "displayName": Translation.tr("Pills"),
-                        "icon": "location_chip",
-                        "value": 0
-                    }, {
-                        "displayName": Translation.tr("Island"),
-                        "icon": "shadow",
-                        "value": 1
-                    }, {
-                        "displayName": Translation.tr("Transparent"),
-                        "icon": "opacity",
-                        "value": 2
-                    }]
-                }
-            }
-
-            ContentSubsectionLabel {
-                text: Translation.tr("Group color")
-                visible: Config.options.bar.barGroupStyle !== 2
-                Layout.topMargin: 4
-            }
-
-            ConfigSwitch {
-                buttonIcon: "colorize"
-                text: Translation.tr("Expressive group color")
-                checked: Config.options.bar.expressiveGroupColor
-                visible: Config.options.bar.barGroupStyle !== 2
-                onCheckedChanged: {
-                    Config.options.bar.expressiveGroupColor = checked;
-                }
-
-                StyledToolTip {
-                    text: Translation.tr("Use primary container color for pill/island group backgrounds")
-                }
-            }
-
-            ContentSubsection {
-                title: Translation.tr("Bar background style")
-                icon: "format_paint"
-                tooltip: Translation.tr("Adaptive style makes the bar background transparent when there are no active windows")
-
-                // Locked when centerInBar: only Transparent(0) or Islands(3) allowed
-                NoticeBox {
-                    Layout.fillWidth: true
-                    visible: ShellModePolicy.barPositionLocked
-                    materialIcon: "lock"
-                    text: Translation.tr("Bar background is locked to Transparent or Islands while 'Dynamic Island in bar center' is active. Visible and Adaptive options are unavailable.")
-                }
-
-                ConfigSelectionArray {
-                    currentValue: Config.options.bar.barBackgroundStyle
-                    onSelected: (newValue) => {
-                        Config.options.bar.barBackgroundStyle = newValue;
-                        if (newValue === 3 && (Config.options.bar.cornerStyle === 2 || Config.options.bar.cornerStyle === 3))
-                            Config.options.bar.cornerStyle = 0;
-
-                        if (newValue === 3) {
-                            let centerList = Config.options.bar.layouts.center;
-                            let hasCentered = centerList.some((item) => {
-                                return item.centered;
-                            });
-                            if (hasCentered)
-                                Config.options.bar.layouts.center = centerList.map((item) => {
-                                return ({
-                                    "id": item.id,
-                                    "centered": false,
-                                    "visible": item.visible
-                                });
-                            });
-                        }
-                    }
-                    options: {
-                        const locked = ShellModePolicy.barPositionLocked;
-                        return [{
-                            "displayName": Translation.tr("Visible"),
-                            "icon": "visibility",
-                            "value": 1,
-                            "enabled": !locked
-                        }, {
-                            "displayName": Translation.tr("Adaptive"),
-                            "icon": "masked_transitions",
-                            "value": 2,
-                            "enabled": !locked
-                        }, {
-                            "displayName": Translation.tr("Transparent"),
-                            "icon": "opacity",
-                            "value": 0
-                        }, {
-                            "displayName": Translation.tr("Islands"),
-                            "icon": "grid_view",
-                            "value": 3
-                        }];
-                    }
-                }
-            }
-
-            ContentSubsectionLabel {
-                text: Translation.tr("Bar effects")
-                Layout.topMargin: 4
-            }
-
-            ConfigSwitch {
-                buttonIcon: "blur_on"
-                text: Translation.tr("Transparent bar blur/dim")
-                checked: Config.options.bar.transparentGlow
-                visible: Config.options.bar.barBackgroundStyle === 0
-                onCheckedChanged: {
-                    Config.options.bar.transparentGlow = checked;
-                }
-
-                StyledToolTip {
-                    text: Translation.tr("Adds a soft blur and dim gradient under the transparent bar")
-                }
-            }
-
-            ConfigSwitch {
-                buttonIcon: "format_color_fill"
-                text: Translation.tr("Expressive bar solid colors")
-                checked: Config.options.bar.expressiveColors
-                onCheckedChanged: {
-                    Config.options.bar.expressiveColors = checked;
-                }
-
-                StyledToolTip {
-                    text: Translation.tr("Use expressive solid layer colors")
-                }
-            }
-
-            ConfigSwitch {
-                buttonIcon: "filter_drama"
-                text: Translation.tr("Bar drop-shadow")
-                enabled: !ShellModePolicy.barDropShadowBlocked
-                checked: Config.options.bar.dropShadow && !ShellModePolicy.barDropShadowBlocked
-                onCheckedChanged: {
-                    if (!ShellModePolicy.barDropShadowBlocked)
-                        Config.options.bar.dropShadow = checked;
-                }
-
-                StyledToolTip {
-                    text: Translation.tr("Shows a soft drop shadow underneath the status bar")
-                }
-            }
-
-            NoticeBox {
+            Item {
+                id: entries
                 Layout.fillWidth: true
-                visible: ShellModePolicy.barDropShadowBlocked
-                materialIcon: "lock"
-                text: Translation.tr("Bar drop-shadow is disabled while Connect mode and transparency are both active to keep the bar color consistent with Sidebar Policies.")
-            }
+                readonly property bool row: width >= barConfigRoot.entryBreak
+                readonly property real cardWidth: entries.row ? Math.floor((width - barConfigRoot.gap * 2) / 3) : width
+                readonly property real cardHeight: entries.row ? barConfigRoot.entryHeight : barConfigRoot.entryCompactHeight
+                implicitHeight: entries.row ? entries.cardHeight : entries.cardHeight * 3 + barConfigRoot.gap * 2
 
-            ContentSubsection {
-                title: Translation.tr("Expressive color theme")
-                icon: "palette"
-                visible: Config.options.bar.expressiveColors
+                // Appearance: the corner style as a big condensed word.
+                BarEntryCard {
+                    id: lookCard
+                    x: 0
+                    y: 0
+                    width: entries.cardWidth
+                    height: entries.cardHeight
+                    compact: !entries.row
+                    symbol: "palette"
+                    shapeIdle: MaterialShape.Shape.Cookie9Sided
+                    shapeHover: MaterialShape.Shape.Flower
+                    title: Translation.tr("Appearance & style")
+                    summary: (barConfigRoot.backgroundNames[barConfigRoot.bar.barBackgroundStyle] ?? "") + " · "
+                        + (barConfigRoot.groupNames[barConfigRoot.bar.barGroupStyle] ?? "")
+                    onClicked: barConfigRoot.openSubPage("BarAppearanceConfig.qml")
 
-                ConfigSelectionArray {
-                    currentValue: Config.options.bar.expressiveColorTheme
-                    onSelected: (newValue) => {
-                        Config.options.bar.expressiveColorTheme = newValue;
-                    }
-                    options: [{
-                        "displayName": Translation.tr("Content"),
-                        "icon": "brush",
-                        "value": "content"
-                    }, {
-                        "displayName": Translation.tr("Vibrant"),
-                        "icon": "brush",
-                        "value": "primary"
-                    }, {
-                        "displayName": Translation.tr("Secondary"),
-                        "icon": "brush",
-                        "value": "secondary"
-                    }, {
-                        "displayName": Translation.tr("Surface"),
-                        "icon": "brush",
-                        "value": "surface"
-                    }]
-                }
-            }
-
-            ContentSubsection {
-                title: Translation.tr("Fake screen rounding")
-                icon: "fullscreen_exit"
-                Layout.fillWidth: true
-
-                // Locked when centerInBar: Wrapped(3)/Edge(4) break the visual
-                NoticeBox {
-                    Layout.fillWidth: true
-                    visible: ShellModePolicy.barPositionLocked
-                    materialIcon: "lock"
-                    text: Translation.tr("Wrapped Frame and Edge modes are locked while 'Dynamic Island in bar center' is active. They would render floating above the island, causing visual conflicts.")
-                }
-
-                ConfigSelectionArray {
-                    currentValue: Config.options.appearance.fakeScreenRounding
-                    onSelected: (newValue) => {
-                        Config.options.appearance.fakeScreenRounding = newValue;
-                    }
-                    options: {
-                        const locked = ShellModePolicy.barPositionLocked;
-                        return [{
-                            "displayName": Translation.tr("No"),
-                            "icon": "close",
-                            "value": 0
-                        }, {
-                            "displayName": Translation.tr("Yes"),
-                            "icon": "check",
-                            "value": 1
-                        }, {
-                            "displayName": Translation.tr("When not fullscreen"),
-                            "icon": "fullscreen_exit",
-                            "value": 2
-                        }, {
-                            "displayName": Translation.tr("Wrapped"),
-                            "icon": "capture",
-                            "value": 3,
-                            "enabled": !locked
-                        }, {
-                            "displayName": Translation.tr("Edge"),
-                            "icon": "border_bottom",
-                            "value": 4,
-                            "enabled": !locked
-                        }];
+                    StyledText {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width
+                        text: barConfigRoot.cornerNames[barConfigRoot.bar.cornerStyle] ?? ""
+                        horizontalAlignment: lookCard.compact ? Text.AlignRight : Text.AlignLeft
+                        font.family: Appearance.font.family.main
+                        font.pixelSize: Math.round(Math.min(lookCard.compact ? 34 : 56, parent.height))
+                        font.variableAxes: ({ "wght": 800, "wdth": 28, "ROND": 0 })
+                        font.capitalization: Font.AllUppercase
+                        color: Appearance.colors.colPrimary
+                        elide: Text.ElideRight
                     }
                 }
-            }
 
-            ConfigSpinBox {
-                visible: Config.options.appearance.fakeScreenRounding === 3
-                icon: "line_weight"
-                text: Translation.tr("Wrapped frame thickness")
-                value: Config.options.appearance.wrappedFrameThickness
-                from: 5
-                to: 25
-                stepSize: 1
-                onValueChanged: {
-                    Config.options.appearance.wrappedFrameThickness = value;
-                }
-            }
+                // Layout: how many widgets, split by where they sit.
+                BarEntryCard {
+                    id: layoutCard
+                    x: entries.row ? entries.cardWidth + barConfigRoot.gap : 0
+                    y: entries.row ? 0 : entries.cardHeight + barConfigRoot.gap
+                    width: entries.cardWidth
+                    height: entries.cardHeight
+                    compact: !entries.row
+                    symbol: "view_stream"
+                    shapeIdle: MaterialShape.Shape.Cookie7Sided
+                    shapeHover: MaterialShape.Shape.Clover4Leaf
+                    compactDisplayWidth: 56
+                    title: Translation.tr("Widgets & layout")
+                    summary: Translation.tr("Left, centre and right")
+                    onClicked: barConfigRoot.openSubPage("BarLayoutConfig.qml")
 
-            ContentSubsection {
-                id: brandIconAccordion
-                title: Translation.tr("Top-left brand icon")
-                icon: "brand_family"
-                collapsible: true
-                expanded: false
-                Layout.fillWidth: true
+                    Item {
+                        anchors.fill: parent
 
-                headerExtra: Component {
-                    RowLayout {
-                        spacing: 6
-
-                        CustomIcon {
-                            visible: !Config.options.bar.useMaterialSymbolForTopLeftIcon
-                            width: 18
-                            height: 18
-                            source: {
-                                const icon = Config.options.bar.topLeftIcon;
-                                if (icon === 'distro') return SystemInfo.distroIcon;
-                                if (icon === 'docker') return 'docker.svg';
-                                if (icon.endsWith('.svg') || icon.endsWith('.png')) return icon;
-                                return `${icon}-symbolic`;
-                            }
-                            colorize: true
-                            color: Appearance.colors.colOnLayer2
+                        StyledText {
+                            id: countDigits
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: layoutCard.compact ? parent.width - width : 0
+                            text: barConfigRoot.barWidgetCount
+                            font.family: Appearance.font.family.main
+                            font.pixelSize: Math.round(Math.min(layoutCard.compact ? 38 : 60, parent.height))
+                            font.variableAxes: ({ "wght": 760, "wdth": 40, "ROND": 100 })
+                            color: Appearance.colors.colPrimary
                         }
 
-                        MaterialSymbol {
-                            visible: Config.options.bar.useMaterialSymbolForTopLeftIcon
-                            text: Config.options.bar.topLeftIcon
-                            iconSize: 18
-                            fill: 1
-                            color: Appearance.colors.colOnLayer2
-                        }
-                    }
-                }
+                        // Three sections, each as wide as its share of the widgets.
+                        Row {
+                            id: split
+                            visible: !layoutCard.compact
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: countDigits.width + 14
+                            width: parent.width - x
+                            spacing: 3
+                            readonly property var counts: [barConfigRoot.layouts.left?.length ?? 0, barConfigRoot.layouts.center?.length ?? 0, barConfigRoot.layouts.right?.length ?? 0]
+                            readonly property var lists: [barConfigRoot.layouts.left, barConfigRoot.layouts.center, barConfigRoot.layouts.right]
+                            readonly property int used: split.counts.filter(c => c > 0).length
+                            readonly property int firstUsed: split.counts.findIndex(c => c > 0)
+                            readonly property int lastUsed: 2 - [...split.counts].reverse().findIndex(c => c > 0)
+                            readonly property real unit: (width - spacing * (split.used - 1) - split.used * 28) / Math.max(1, barConfigRoot.barWidgetCount)
 
-                Loader {
-                    id: brandIconContentLoader
-                    active: brandIconAccordion.expanded
-                    visible: active
-                    Layout.fillWidth: true
+                            Repeater {
+                                model: 3
+                                delegate: Rectangle {
+                                    id: segment
+                                    required property int index
+                                    readonly property int count: split.counts[segment.index]
+                                    visible: segment.count > 0
+                                    width: segment.count > 0 ? 28 + split.unit * segment.count : -split.spacing
+                                    height: 30
+                                    topLeftRadius: segment.index === split.firstUsed ? height / 2 : Appearance.rounding.verysmall
+                                    bottomLeftRadius: segment.index === split.firstUsed ? height / 2 : Appearance.rounding.verysmall
+                                    topRightRadius: segment.index === split.lastUsed ? height / 2 : Appearance.rounding.verysmall
+                                    bottomRightRadius: segment.index === split.lastUsed ? height / 2 : Appearance.rounding.verysmall
+                                    color: segment.index === 1 ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSecondaryContainer
+                                    clip: true
 
-                    sourceComponent: ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-
-                        ContentSubsection {
-                            title: Translation.tr("Preset icons")
-                            icon: "image"
-                            Layout.fillWidth: true
-
-                            ConfigSelectionArray {
-                                enabled: !Config.options.bar.useMaterialSymbolForTopLeftIcon
-                                opacity: enabled ? 1.0 : 0.4
-                                currentValue: Config.options.bar.useMaterialSymbolForTopLeftIcon ? "" : Config.options.bar.topLeftIcon
-                                onSelected: (newValue) => {
-                                    Config.options.bar.topLeftIcon = newValue;
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: 2
+                                        Repeater {
+                                            model: barConfigRoot.glyphsOf(split.lists[segment.index], Math.max(1, Math.floor((segment.width - 12) / 16)))
+                                            delegate: MaterialSymbol {
+                                                required property string modelData
+                                                text: modelData
+                                                iconSize: 14
+                                                color: segment.index === 1 ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSecondaryContainer
+                                            }
+                                        }
+                                    }
                                 }
-                                options: [
-                                    { "displayName": Translation.tr("Distro"), "symbol": SystemInfo.distroIcon, "value": "distro" },
-                                    { "displayName": "Arch", "symbol": "arch-symbolic", "value": "arch" },
-                                    { "displayName": "CachyOS", "symbol": "cachyos-symbolic", "value": "cachyos" },
-                                    { "displayName": "EndeavourOS", "symbol": "endeavouros-symbolic", "value": "endeavouros" },
-                                    { "displayName": "Fedora", "symbol": "fedora-symbolic", "value": "fedora" },
-                                    { "displayName": "Red Hat", "symbol": "redhat-symbolic", "value": "redhat" },
-                                    { "displayName": "Debian", "symbol": "debian-symbolic", "value": "debian" },
-                                    { "displayName": "Ubuntu", "symbol": "ubuntu-symbolic", "value": "ubuntu" },
-                                    { "displayName": "Mint", "symbol": "mint-symbolic", "value": "mint" },
-                                    { "displayName": "Pop!_OS", "symbol": "popos-symbolic", "value": "popos" },
-                                    { "displayName": "Manjaro", "symbol": "manjaro-symbolic", "value": "manjaro" },
-                                    { "displayName": "NixOS", "symbol": "nixos-symbolic", "value": "nixos" },
-                                    { "displayName": "openSUSE", "symbol": "opensuse-symbolic", "value": "opensuse" },
-                                    { "displayName": "Gentoo", "symbol": "gentoo-symbolic", "value": "gentoo" },
-                                    { "displayName": "Void", "symbol": "void-symbolic", "value": "void" },
-                                    { "displayName": "Alpine", "symbol": "alpine-symbolic", "value": "alpine" },
-                                    { "displayName": "Kali", "symbol": "kali-symbolic", "value": "kali" },
-                                    { "displayName": "FreeBSD", "symbol": "freebsd-symbolic", "value": "freebsd" },
-                                    { "displayName": "SteamOS", "symbol": "steamos-symbolic", "value": "steamos" },
-                                    { "displayName": "Linux", "symbol": "linux-symbolic", "value": "linux" },
-                                    { "displayName": "Android", "symbol": "android-symbolic", "value": "android" },
-                                    { "displayName": "Apple", "symbol": "apple-symbolic", "value": "apple" },
-                                    { "displayName": "Windows", "symbol": "microsoft-symbolic", "value": "microsoft" },
-                                    { "displayName": "Spark", "symbol": "spark-symbolic", "value": "spark" },
-                                    { "displayName": "Nyarch", "symbol": "nyarch-symbolic", "value": "nyarch" },
-                                    { "displayName": "Docker", "symbol": "docker.svg", "value": "docker" },
-                                    { "displayName": "Flatpak", "symbol": "flatpak-symbolic", "value": "flatpak" },
-                                    { "displayName": "GitHub", "symbol": "github-symbolic", "value": "github" },
-                                    { "displayName": "Desktop", "symbol": "desktop-symbolic", "value": "desktop" },
-                                    { "displayName": "Crosshair", "symbol": "crosshair-symbolic", "value": "crosshair" },
-                                    { "displayName": "Cloudflare", "symbol": "cloudflare-dns-symbolic", "value": "cloudflare-dns" },
-                                    { "displayName": "Gemini", "symbol": "google-gemini-symbolic", "value": "google-gemini" },
-                                    { "displayName": "DeepSeek", "symbol": "deepseek-symbolic", "value": "deepseek" },
-                                    { "displayName": "OpenAI", "symbol": "openai-symbolic", "value": "openai" },
-                                    { "displayName": "Mistral", "symbol": "mistral-symbolic", "value": "mistral" },
-                                    { "displayName": "Ollama", "symbol": "ollama-symbolic", "value": "ollama" },
-                                    { "displayName": "OpenRouter", "symbol": "openrouter-symbolic", "value": "openrouter" }
-                                ]
                             }
                         }
+                    }
+                }
 
-                        ConfigSwitch {
-                            buttonIcon: "text_fields"
-                            text: Translation.tr("Use Material Symbol for top-left icon")
-                            checked: Config.options.bar.useMaterialSymbolForTopLeftIcon
-                            onCheckedChanged: {
-                                Config.options.bar.useMaterialSymbolForTopLeftIcon = checked;
-                            }
-                        }
+                // Widget settings: the widgets that have options of their own.
+                BarEntryCard {
+                    id: widgetsCard
+                    x: entries.row ? (entries.cardWidth + barConfigRoot.gap) * 2 : 0
+                    y: entries.row ? 0 : (entries.cardHeight + barConfigRoot.gap) * 2
+                    width: entries.cardWidth
+                    height: entries.cardHeight
+                    compact: !entries.row
+                    symbol: "widgets"
+                    shapeIdle: MaterialShape.Shape.Cookie6Sided
+                    shapeHover: MaterialShape.Shape.SoftBurst
+                    compactDisplayWidth: 84
+                    title: Translation.tr("Widgets & Waffle")
+                    summary: Translation.tr("Clock, weather, battery and more")
+                    onClicked: barConfigRoot.openSubPage("BarWidgetsWaffleConfig.qml")
 
-                        NoticeBox {
-                            visible: Config.options.bar.useMaterialSymbolForTopLeftIcon
-                            Layout.fillWidth: true
-                            materialIcon: "info"
-                            text: Translation.tr("Browse thousands of Google Material Symbols to customize your top-left bar icon.")
-
-                            RippleButton {
-                                buttonRadius: Appearance.rounding.full
-                                colBackground: Appearance.colors.colTertiary
-                                colBackgroundHover: Appearance.colors.colTertiaryHover
-                                colRipple: Appearance.colors.colTertiaryActive
-                                implicitHeight: 32
-                                implicitWidth: linkRow.implicitWidth + 20
-                                onClicked: Quickshell.execDetached(["xdg-open", "https://fonts.google.com/icons"])
-
-                                RowLayout {
-                                    id: linkRow
+                    // Overlapping glyph discs, the first one primary.
+                    Row {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: widgetsCard.compact ? parent.width - width : 0
+                        spacing: -8
+                        Repeater {
+                            model: widgetsCard.compact ? ["schedule", "partly_cloudy_day", "battery_full"]
+                                : ["schedule", "partly_cloudy_day", "battery_full", "music_note", "grid_view"]
+                            delegate: Rectangle {
+                                required property string modelData
+                                required property int index
+                                width: widgetsCard.compact ? 34 : 44
+                                height: width
+                                radius: width / 2
+                                z: -index
+                                color: index === 0 ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
+                                border.width: 3
+                                border.color: widgetsCard.hovered ? Appearance.colors.colLayer1Hover : Appearance.colors.colLayer1
+                                MaterialSymbol {
                                     anchors.centerIn: parent
-                                    spacing: 6
-
-                                    StyledText {
-                                        text: Translation.tr("Open Icons Page")
-                                        color: Appearance.colors.colOnTertiary
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
-                                        font.bold: true
-                                    }
-
-                                    MaterialSymbol {
-                                        text: "open_in_new"
-                                        iconSize: 14
-                                        color: Appearance.colors.colOnTertiary
-                                    }
+                                    text: modelData
+                                    iconSize: widgetsCard.compact ? 16 : 20
+                                    fill: 1
+                                    color: index === 0 ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
                                 }
-                            }
-                        }
-
-                        ConfigTextField {
-                            id: topLeftIconField
-                            visible: Config.options.bar.useMaterialSymbolForTopLeftIcon
-                            text: Translation.tr("Material Symbol name")
-                            icon: "search"
-                            tooltip: Translation.tr("Type any Google Material Symbol identifier (e.g. spark, terminal, favorite, home).")
-                            placeholderText: Translation.tr("e.g. spark, terminal, favorite...")
-                            Component.onCompleted: {
-                                inputText = Config.options.bar.topLeftIcon;
-                            }
-                            textField.onTextChanged: {
-                                var val = textField.text.trim();
-                                if (val !== "" && textField.activeFocus)
-                                    Config.options.bar.topLeftIcon = val;
-                            }
-
-                            Connections {
-                                function onTopLeftIconChanged() {
-                                    topLeftIconField.textField.text = Config.options.bar.topLeftIcon;
-                                }
-
-                                target: Config.options.bar
                             }
                         }
                     }
@@ -742,61 +535,122 @@ Item {
             }
         }
 
-        ProgressiveSectionLoader {
-            id: layoutSectionLoader
-            source: Qt.resolvedUrl("sections/BarLayoutSection.qml")
-            active: false
-            estimatedHeight: 620
-            sectionTitle: Translation.tr("Layout")
-            prioritizeOnViewport: true
-            prioritizeOnSearch: true
-        }
-
-        ProgressiveSectionLoader {
-            id: behaviorSectionLoader
-            source: Qt.resolvedUrl("sections/BarBehaviorSection.qml")
-            active: false
-            estimatedHeight: 270
-            sectionTitle: Translation.tr("Behavior")
-            prioritizeOnViewport: true
-            prioritizeOnSearch: true
-        }
-
-        ProgressiveSectionLoader {
-            id: monitorsSectionLoader
-            source: Qt.resolvedUrl("sections/BarMonitorsSection.qml")
-            active: false
-            estimatedHeight: 210
-            sectionTitle: Translation.tr("Monitors")
-            prioritizeOnViewport: true
-            prioritizeOnSearch: true
-        }
-
-        // ── Widgets & Waffle Sub-Page ─────────────────────────────────────────
+        // ── Behaviour ─────────────────────────────────────────────────────
         ContentSection {
-            icon: "widgets"
-            title: Translation.tr("Widgets & Waffle")
+            icon: "tune"
+            title: Translation.tr("Behavior & Interactions")
 
-            ServiceCard {
-                cardIcon: "widgets"
-                cardHue: 210
-                cardShape: "circle"
-                title: Translation.tr("Widgets & Waffle Settings")
-                description: Translation.tr("Configure individual bar widgets and Waffle panel tweaks")
-                onOpenCard: {
-                    barConfigRoot.activeSubPage = Qt.resolvedUrl("widgets/BarWidgetsWaffleConfig.qml");
+            BarPair {
+                id: pair3
+                ConfigSwitch {
+                    groupHorizontal: pair3.horizontal
+                    buttonIcon: "swap_vert"
+                    text: Translation.tr("Scroll actions")
+                    checked: barConfigRoot.bar.enableVolumeScroll || barConfigRoot.bar.enableBrightnessScroll
+                    configPage: Qt.resolvedUrl("widgets/BarScrollActionsConfig.qml")
+                    property bool readyForToggle: false
+                    Component.onCompleted: readyForToggle = true
+                    onCheckedChanged: {
+                        if (!readyForToggle)
+                            return;
+                        Config.options.bar.enableVolumeScroll = checked;
+                        Config.options.bar.enableBrightnessScroll = checked;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Scroll over the bar's ends to change volume and brightness")
+                    }
+                }
+                ConfigSwitch {
+                    groupHorizontal: pair3.horizontal
+                    buttonIcon: "left_click"
+                    text: Translation.tr("Click bar to open sidebars")
+                    checked: barConfigRoot.bar.sidebarClickOpen
+                    onCheckedChanged: Config.options.bar.sidebarClickOpen = checked
+                    StyledToolTip {
+                        text: Translation.tr("Left-clicking empty bar space toggles the left and right sidebars (Float, Hug and Rect styles)")
+                    }
                 }
             }
-        }
 
+            BarPair {
+                id: pair4
+                ConfigSwitch {
+                    groupHorizontal: pair4.horizontal
+                    buttonIcon: "tooltip"
+                    text: Translation.tr("Bar popups")
+                    checked: barConfigRoot.bar.tooltips.enableTooltips
+                    configPage: Qt.resolvedUrl("widgets/BarTooltipsConfig.qml")
+                    property bool readyForToggle: false
+                    Component.onCompleted: readyForToggle = true
+                    onCheckedChanged: {
+                        if (!readyForToggle || !Config.ready)
+                            return;
+                        Config.options.bar.tooltips.enableTooltips = checked;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Small popups that open when hovering widgets on the bar")
+                    }
+                }
+                ConfigSwitch {
+                    groupHorizontal: pair4.horizontal
+                    buttonIcon: "open_in_new"
+                    text: Translation.tr("Floating popups")
+                    checked: barConfigRoot.bar.tooltips.enablePopups
+                    configPage: Qt.resolvedUrl("widgets/BarPopupsConfig.qml")
+                    property bool readyForToggle: false
+                    Component.onCompleted: readyForToggle = true
+                    onCheckedChanged: {
+                        if (!readyForToggle || !Config.ready)
+                            return;
+                        Config.options.bar.tooltips.enablePopups = checked;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Cards that appear on their own: keyboard layout, display modes and others")
+                    }
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "web_asset_off"
+                text: Translation.tr("Disable bar")
+                checked: !barConfigRoot.bar.enable
+                onCheckedChanged: {
+                    if (Config.ready && checked === barConfigRoot.bar.enable)
+                        ShellModePolicy.setBarEnabled(!checked);
+                }
+                StyledToolTip {
+                    text: Translation.tr("Completely unload the bar to save RAM. Also disables Wrapped Frame and Dynamic Island in the bar.")
+                }
+            }
+
+            ConfigSwitch {
+                buttonIcon: "desktop_windows"
+                text: Translation.tr("Only show bar on single monitor")
+                enabled: barConfigRoot.bar.enable
+                checked: barConfigRoot.bar.onlyShowOnSingleMonitor
+                onCheckedChanged: {
+                    Config.options.bar.onlyShowOnSingleMonitor = checked;
+                    if (checked && Config.options.bar.singleMonitorName === "" && Quickshell.screens.length > 0)
+                        Config.options.bar.singleMonitorName = Quickshell.screens[0].name;
+                }
+                StyledToolTip {
+                    text: Translation.tr("Display the bar on only one chosen monitor instead of all monitors. Rendering the bar on multiple monitors duplicates all widgets and consumes significantly more RAM.")
+                }
+            }
+
+            MonitorPicker {
+                visible: barConfigRoot.bar.enable && barConfigRoot.bar.onlyShowOnSingleMonitor
+                Layout.topMargin: 4
+                currentValue: barConfigRoot.bar.singleMonitorName
+                onSelected: newValue => Config.options.bar.singleMonitorName = newValue
+            }
+        }
     }
 
     // ── Sub-page overlay (slides in from the right) ───────────────────────
     ConfigSubPageHost {
         id: subPageOverlay
-
         anchors.fill: parent
         z: 10
     }
-
 }

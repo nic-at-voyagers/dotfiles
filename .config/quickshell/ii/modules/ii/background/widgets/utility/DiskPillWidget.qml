@@ -17,14 +17,14 @@ AbstractBackgroundWidget {
 
     configEntryName: "resource_disk_pill"
 
-    visibleWhenLocked: root.lockBehavior === "keep"
+    visibleWhenLocked: root.lockBehavior === "keep" || root.lockBehavior === "custom"
                     || root.lockBehavior === "center"
                     || root.lockBehavior === "lockOnly"
 
     opacity: {
         if (root.lockBehavior === "lockOnly")
-            return GlobalStates.screenLocked ? 1 : 0;
-        if (GlobalStates.screenLocked && !visibleWhenLocked)
+            return root.lockLookHere ? 1 : 0;
+        if (root.lockLookHere && !visibleWhenLocked)
             return 0;
         return 1;
     }
@@ -43,6 +43,23 @@ AbstractBackgroundWidget {
     readonly property real diskUsagePct: ResourceUsage.diskUsedPercentage
     readonly property string diskUsedGb: (ResourceUsage.diskUsed / (1024 * 1024 * 1024)).toFixed(0)
     readonly property string diskTotalGb: (ResourceUsage.diskTotal / (1024 * 1024 * 1024)).toFixed(0)
+    property bool _diskMetricRequested: false
+
+    function syncDiskMetricRequest() {
+        const wanted = root.visible && !root.isPreview;
+        if (_diskMetricRequested === wanted)
+            return;
+        ResourceUsage.requestMetric("disk", wanted);
+        _diskMetricRequested = wanted;
+    }
+
+    Component.onCompleted: syncDiskMetricRequest()
+    Component.onDestruction: {
+        if (_diskMetricRequested)
+            ResourceUsage.requestMetric("disk", false);
+    }
+    onVisibleChanged: syncDiskMetricRequest()
+    onIsPreviewChanged: syncDiskMetricRequest()
 
     readonly property string titleText: {
         if (root.isWide && root.showDetails)
@@ -56,7 +73,7 @@ AbstractBackgroundWidget {
     Rectangle {
         anchors.fill: parent
         radius: Appearance.rounding.windowRounding
-        color: WidgetColorScheme.cardBgColor
+        color: WidgetColorScheme.tintBackground(WidgetColorScheme.cardBgColor)
 
         Item {
             anchors.fill: parent

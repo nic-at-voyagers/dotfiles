@@ -16,39 +16,84 @@ import QtQuick
  */
 Singleton {
     id: root
-    signal brightnessChanged()
+    signal brightnessChanged
 
     property var ddcMonitors: []
     readonly property list<BrightnessMonitor> monitors: Quickshell.screens.map(screen => monitorComp.createObject(root, {
-        screen
-    }))
+            screen
+        }))
+    // Hyprland's follow_mouse=1 keeps focusedMonitor aligned with the output
+    // under the pointer, including when a global shortcut is used.
+    readonly property var targetScreen: Quickshell.screens.find(screen => screen.name === (Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "")) || Quickshell.screens[0] || null
 
     function getMonitorForScreen(screen: ShellScreen): var {
         return monitors.find(m => m.screen === screen);
     }
 
+    function getTargetMonitor(): var {
+        return root.getMonitorForScreen(root.targetScreen);
+    }
+
+    // Dimming below the backlight minimum by lowering gamma is opt-out
+    readonly property bool gammaDimming: Config.options?.light?.gamma?.dimBelowMinimum ?? true
+
     function increaseBrightness(): void {
         // if gamma is not yet 100, first increase gamma
-        if (Hyprsunset.gamma !== 100) {
+        if (root.gammaDimming && Hyprsunset.gamma !== 100) {
             Hyprsunset.setGamma(Hyprsunset.gamma + 5);
             return;
         }
 
-        const focusedName = Hyprland.focusedMonitor.name;
-        const monitor = monitors.find(m => focusedName === m.screen.name);
+        const monitor = root.getTargetMonitor();
         if (monitor)
             monitor.setBrightness(monitor.brightness + 0.05);
     }
 
     function decreaseBrightness(): void {
-        const focusedName = Hyprland.focusedMonitor.name;
-        const monitor = monitors.find(m => focusedName === m.screen.name);
-        if (monitor && monitor.brightness > 0) 
+        const monitor = root.getTargetMonitor();
+        if (monitor && monitor.brightness > monitor.floorBrightness) {
             monitor.setBrightness(monitor.brightness - 0.05);
-        // if brightness is 0, then decrease gamma
-        else {
-            Hyprsunset.setGamma(Hyprsunset.gamma - 5);
+            return;
         }
+        // if the backlight is on its floor, then decrease gamma
+        if (root.gammaDimming)
+            Hyprsunset.setGamma(Hyprsunset.gamma - 5);
+    }
+
+    // Changes made outside the shell (brightness keys bound straight to brightnessctl, keyd,
+    // an ambient-light daemon) reach the OSD through here. With `osd.brightnessKeysOnly` on,
+    // one only counts when a key press was reported (`ipc call brightness keyPressed`) within
+    // pressWindowMs, before or after it: an unattended write is byte-identical to a keypress
+    // at the sysfs level, so the press is the only thing that tells them apart.
+    readonly property bool keysOnly: Config.options?.osd?.brightnessKeysOnly ?? false
+    readonly property int pressWindowMs: 400
+    property real keyPressedAt: -1e9
+    property real externalChangeAt: -1e9
+
+    function keyPressed(): void {
+        root.keyPressedAt = Date.now();
+        root.fireExternalChange();
+    }
+
+    function reportExternalChange(): void {
+        if (!root.keysOnly) {
+            root.brightnessChanged();
+            return;
+        }
+        root.externalChangeAt = Date.now();
+        root.fireExternalChange();
+    }
+
+    // Both halves call this, since either can land first: the key's IPC call and the
+    // kernel's notification race each other.
+    function fireExternalChange(): void {
+        const now = Date.now();
+        if (now - root.keyPressedAt >= root.pressWindowMs || now - root.externalChangeAt >= root.pressWindowMs)
+            return;
+        // Consume the change but leave the press armed: a press that also wakes an idle
+        // dimmer is followed by a second, corrected write, and that one should show.
+        root.externalChangeAt = -1e9;
+        root.brightnessChanged();
     }
 
     reloadableId: "brightness"
@@ -87,10 +132,6 @@ Singleton {
         onExited: root.ddcDetectFinished()
     }
 
-    Process {
-        id: setProc
-    }
-
     component BrightnessMonitor: QtObject {
         id: monitor
 
@@ -103,14 +144,24 @@ Singleton {
         property real multipliedBrightness: Math.max(0, Math.min(1, brightness * (Config.options.light.antiFlashbang.enable ? brightnessMultiplier : 1)))
         property bool ready: false
         property bool animateChanges: !monitor.isDdc
+        // The sysfs name brightnessctl drives (non-DDC monitors only).
+        property string backlightDevice: ""
+        // Writes land on whole percent and never below raw 1, so this is as low as it goes.
+        readonly property real floorBrightness: Math.max(0.01, monitor.rawMaxBrightness > 0 ? 1 / monitor.rawMaxBrightness : 0)
+        // Set while a value read back from the hardware is taken over: it is already on the
+        // panel, so nothing may animate towards it or write it back.
+        property bool adopting: false
+        property real lastWriteAt: 0
+        readonly property int writeSettleMs: 300
 
         onBrightnessChanged: {
-            if (!monitor.ready) return;
+            if (!monitor.ready || monitor.adopting)
+                return;
             root.brightnessChanged();
         }
 
         Behavior on multipliedBrightness {
-            enabled: monitor.animateChanges
+            enabled: monitor.animateChanges && !monitor.adopting
             NumberAnimation {
                 duration: 200
                 easing.type: Easing.BezierSpline
@@ -118,8 +169,12 @@ Singleton {
             }
         }
         onMultipliedBrightnessChanged: {
-            if (monitor.animationEnabled) syncBrightness();
-            else setTimer.restart();
+            if (monitor.adopting)
+                return;
+            if (monitor.animateChanges)
+                syncBrightness();
+            else
+                setTimer.restart();
         }
 
         function initialize() {
@@ -127,16 +182,24 @@ Singleton {
             const match = root.ddcMonitors.find(m => m.name === screen.name && !root.monitors.slice(0, root.monitors.indexOf(this)).some(mon => mon.busNum === m.busNum));
             isDdc = !!match;
             busNum = match?.busNum ?? "";
-            initProc.command = isDdc ? ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"] : ["sh", "-c", `echo "a b c $(brightnessctl g) $(brightnessctl m)"`];
+            // brightnessctl -m prints `name,class,current,percent,max`
+            initProc.command = isDdc ? ["ddcutil", "-b", busNum, "getvcp", "10", "--brief"] : ["brightnessctl", "--class", "backlight", "--machine-readable", "info"];
             initProc.running = true;
         }
 
         readonly property Process initProc: Process {
             stdout: SplitParser {
                 onRead: data => {
-                    const [, , , current, max] = data.split(" ");
-                    monitor.rawMaxBrightness = parseInt(max);
-                    monitor.brightness = parseInt(current) / monitor.rawMaxBrightness;
+                    // ddcutil: `VCP 10 C <current> <max>`
+                    const fields = monitor.isDdc ? data.split(" ") : data.trim().split(",");
+                    if (!monitor.isDdc)
+                        monitor.backlightDevice = fields[0] ?? "";
+                    monitor.rawMaxBrightness = parseInt(fields[4]);
+                    // Taken over like any outside change: the level is already on the panel,
+                    // so it is not animated up from 0 and written back frame by frame.
+                    monitor.adopting = true;
+                    monitor.brightness = parseInt(fields[monitor.isDdc ? 3 : 2]) / monitor.rawMaxBrightness;
+                    monitor.adopting = false;
                     monitor.ready = true;
                 }
             }
@@ -144,6 +207,57 @@ Singleton {
                 initializeMonitor(root.monitors.indexOf(monitor) + 1);
             }
         }
+
+        // The kernel notifies `actual_brightness` on every write, whoever makes it, so this
+        // costs nothing while idle and keeps the cached value from going stale when the keys
+        // (or anything else) write the backlight without going through the shell.
+        readonly property FileView backlightView: FileView {
+            id: backlightView
+            path: !monitor.isDdc && monitor.backlightDevice !== ""
+                ? `/sys/class/backlight/${monitor.backlightDevice}/actual_brightness` : ""
+            watchChanges: true
+            onFileChanged: {
+                // Our own writes echo back here too: let them settle, then compare once.
+                if (Date.now() - monitor.lastWriteAt < monitor.writeSettleMs) {
+                    settleTimer.restart();
+                    return;
+                }
+                requestedView.reload();
+            }
+        }
+
+        // The level itself is read from `brightness`, not `actual_brightness`: amdgpu reads the
+        // latter back through its luminance curve (65535 -> 56905, everything under ~5% -> 3277),
+        // so adopting it dragged sliders below where they were left and kept the level above the
+        // floor, where each step down re-animated the backlight up from 5%.
+        readonly property FileView requestedView: FileView {
+            id: requestedView
+            path: !monitor.isDdc && monitor.backlightDevice !== ""
+                ? `/sys/class/backlight/${monitor.backlightDevice}/brightness` : ""
+            onLoaded: monitor.adoptHardware(parseInt(requestedView.text()))
+        }
+
+        readonly property Timer settleTimer: Timer {
+            id: settleTimer
+            interval: monitor.writeSettleMs
+            onTriggered: requestedView.reload()
+        }
+
+        function adoptHardware(raw: int): void {
+            if (!monitor.ready || monitor.isDdc || isNaN(raw) || monitor.rawMaxBrightness <= 0)
+                return;
+            const hardware = raw / monitor.rawMaxBrightness;
+            // Within rounding of what the shell last wrote: nothing changed behind its back.
+            if (Math.abs(hardware - monitor.multipliedBrightness) <= 0.01 + 1 / monitor.rawMaxBrightness)
+                return;
+            const multiplier = Config.options.light.antiFlashbang.enable ? monitor.brightnessMultiplier : 1;
+            monitor.adopting = true;
+            monitor.brightness = Math.max(0, Math.min(1, multiplier > 0 ? hardware / multiplier : hardware));
+            monitor.adopting = false;
+            root.reportExternalChange();
+        }
+
+        readonly property Process setProc: Process {}
 
         // We need a delay for DDC monitors because they can be quite slow and might act weird with rapid changes
         property var setTimer: Timer {
@@ -155,15 +269,17 @@ Singleton {
         }
 
         function syncBrightness() {
+            monitor.lastWriteAt = Date.now();
             const brightnessValue = Math.max(monitor.multipliedBrightness, 0);
             if (isDdc) {
                 const rawValueRounded = Math.max(Math.floor(brightnessValue * monitor.rawMaxBrightness), 1);
-                setProc.exec(["ddcutil", "-b", busNum, "setvcp", "10", rawValueRounded]);
+                monitor.setProc.exec(["ddcutil", "-b", busNum, "setvcp", "10", rawValueRounded]);
             } else {
                 const valuePercentNumber = Math.floor(brightnessValue * 100);
                 let valuePercent = `${valuePercentNumber}%`;
-                if (valuePercentNumber == 0) valuePercent = "1"; // Prevent fully black
-                setProc.exec(["brightnessctl", "--class", "backlight", "s", valuePercent, "--quiet"])
+                if (valuePercentNumber == 0)
+                    valuePercent = "1"; // Prevent fully black
+                monitor.setProc.exec(["brightnessctl", "--class", "backlight", "s", valuePercent, "--quiet"]);
             }
         }
 
@@ -186,7 +302,7 @@ Singleton {
     // Anti-flashbang
     property int workspaceAnimationDelay: 500
     property int contentSwitchDelay: 30
-    property string screenshotDir: "/tmp/quickshell/brightness/antiflashbang"
+    property string screenshotDir: `/tmp/quickshell-${SystemInfo.username}/brightness/antiflashbang`
     function brightnessMultiplierForLightness(x: real): real {
         // I hand picked some values and fitted an exponential curve for this
         // 6.600135 + 216.360356 * e^(-0.0811129189x)
@@ -225,18 +341,14 @@ Singleton {
 
             Process {
                 id: screenshotProc
-                command: ["bash", "-c",
-                    `mkdir -p '${StringUtils.shellSingleQuoteEscape(root.screenshotDir)}'`
-                    + ` && grim -o '${StringUtils.shellSingleQuoteEscape(screenScope.screenName)}' -`
-                    + ` | magick png:- -colorspace Gray -format "%[fx:mean*100]" info:`
-                ]
+                command: ["bash", "-c", `mkdir -p '${StringUtils.shellSingleQuoteEscape(root.screenshotDir)}'` + ` && grim -o '${StringUtils.shellSingleQuoteEscape(screenScope.screenName)}' -` + ` | magick png:- -colorspace Gray -format "%[fx:mean*100]" info:`]
                 stdout: StdioCollector {
                     id: lightnessCollector
                     onStreamFinished: {
                         Quickshell.execDetached(["rm", screenScope.screenshotPath]); // Cleanup
-                        const lightness = lightnessCollector.text
-                        const newMultiplier = root.brightnessMultiplierForLightness(parseFloat(lightness))
-                        Brightness.getMonitorForScreen(screenScope.modelData).setBrightnessMultiplier(newMultiplier)
+                        const lightness = lightnessCollector.text;
+                        const newMultiplier = root.brightnessMultiplierForLightness(parseFloat(lightness));
+                        Brightness.getMonitorForScreen(screenScope.modelData).setBrightnessMultiplier(newMultiplier);
                     }
                 }
             }
@@ -249,11 +361,17 @@ Singleton {
         target: "brightness"
 
         function increment() {
-            onPressed: root.increaseBrightness()
+            root.increaseBrightness();
         }
 
         function decrement() {
-            onPressed: root.decreaseBrightness()
+            root.decreaseBrightness();
+        }
+
+        // A brightness key that writes the backlight itself reports the press here; see
+        // keysOnly. scripts/brightness/brightness-key.sh does this for the default binds.
+        function keyPressed() {
+            root.keyPressed();
         }
     }
 
