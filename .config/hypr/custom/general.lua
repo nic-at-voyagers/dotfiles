@@ -69,7 +69,9 @@ hl.config({
 			input_methods_ignorealpha = 0.8
 		},
 	},
+
     input = {
+		force_no_accel = true,
         kb_layout = "us",
         numlock_by_default = true,
         repeat_delay = 200,
@@ -77,5 +79,16 @@ hl.config({
 
         follow_mouse = 1,
         off_window_axis_events = 2,
-	}
+
+		touchpad = {
+			drag_lock = 1,
+			disable_while_typing = true,
+			scroll_factor = 0.2,
+		},
+	},
+})
+
+hl.device({
+	name = "elan06fa:00-04f3:327e-touchpad",
+	sensitivity = 0
 })

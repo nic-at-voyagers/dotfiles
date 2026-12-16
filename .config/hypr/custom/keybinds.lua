@@ -55,5 +55,5 @@ for i = 1, 4 do
         { description = "Window: Move " .. arrowkey[i] })
 end
 
-hl.bind("SUPER + U", hl.dsp.global("quickshell:usageToggle"), { description = "Shell: Toggle app usage stats" })
 hl.bind("SUPER + BracketLeft", hl.dsp.exec_cmd("loginctl lock-session"), { description = "Session: Lock" })
+hl.bind("SUPER + SHIFT + code:201", hl.dsp.global("quickshell:sidebarLeftToggle"))
