@@ -311,7 +311,7 @@ Singleton {
     function openCalendarDashboard(fn = "openDashboard", arg = ""): void {
         if (!(Config.options?.calendarApp?.enable ?? true))
             return;
-        const functions = { openDashboard: "", openSpace: "space:", openTask: "task:", openHabit: "habit:" };
+        const functions = { openDashboard: "", openSpace: "space:", openTask: "task:", openHabit: "habit:", openDates: "dates:" };
         const cleanFn = Object.prototype.hasOwnProperty.call(functions, fn) ? fn : "openDashboard";
         const cleanArg = String(arg ?? "").trim();
         const target = cleanFn === "openDashboard" ? (cleanArg || "overview") : functions[cleanFn] + cleanArg;
@@ -354,6 +354,28 @@ Singleton {
         ]);
     }
 
+    function openMusicApp(): void {
+        if (!(Config.options?.musicApp?.enable ?? true))
+            return;
+        const floating = Config.options?.musicApp?.openFloating ?? true;
+        Quickshell.execDetached([Directories.scriptPath + "/ytmusic/launch.sh", floating ? "--floating" : "--tiling"]);
+    }
+
+    /// Standalone Camera app (apps/camera.qml). Runs in its own qs -p process so
+    /// QtMultimedia's FFmpeg backend and capture buffers never cost memory in the shell.
+    function openCameraApp(): void {
+        if (!(Config.options?.cameraApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/camera.qml");
+        const floating = Config.options?.cameraApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch exec \"[float; center] qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached(["bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call camera open >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry]);
+    }
+
     /// Standalone File Manager app (apps/filemanager.qml). Runs in its own qs -p process so closing
     /// it returns 100% of its memory to the OS; allows multiple simultaneous windows and respects
     /// `fileManagerApp.openFloating` from Settings -> Apps & overlays.
@@ -368,6 +390,21 @@ Singleton {
             args.push("--new-tab");
         else
             args.push("--new-window");
+        if (cleanPath.length > 0)
+            args.push(cleanPath);
+        Quickshell.execDetached(args);
+    }
+
+    /// Standalone ii Text Editor app (apps/texteditor.qml). Runs in its own qs -p process so closing
+    /// it returns 100% of its memory to the OS; single-instance via IPC and respects
+    /// `textEditorApp.openFloating` from Settings -> Apps & overlays.
+    function openTextEditorApp(path = ""): void {
+        if (!(Config.options?.textEditorApp?.enable ?? true))
+            return;
+        const launcher = Quickshell.shellPath("scripts/texteditor/launch.sh");
+        const cleanPath = String(path ?? "").trim();
+        const floating = Config.options?.textEditorApp?.openFloating ?? true;
+        const args = [launcher, floating ? "--floating" : "--tiling"];
         if (cleanPath.length > 0)
             args.push(cleanPath);
         Quickshell.execDetached(args);
@@ -405,6 +442,82 @@ Singleton {
         Quickshell.execDetached([
             "bash", "-c",
             "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call vitals quit >/dev/null 2>&1 || qs -c ii ipc call vitals open >/dev/null 2>&1",
+            "--", entry
+        ]);
+    }
+
+    /// Standalone ii Calculator app (apps/calculator.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS.
+    property bool calculatorAppOpen: false
+    property string calculatorAppPendingPage: ""
+
+    function openCalculatorApp(page = "", expression = ""): void {
+        if (!(Config.options?.calculatorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/calculator.qml");
+        const cleanPage = ["calc", "history", "convert", "settings"].includes(page) ? page : "";
+        // Pass only encoded data through the compositor's command string.
+        const encoded = encodeURIComponent(expression).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16));
+        const floating = Config.options?.calculatorApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center; size 420 820] env II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=$PAGE qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center; size 420 820] env II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=$PAGE qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=\"$PAGE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_CALCULATOR_EXPR=$3 II_CALCULATOR_INITIAL_PAGE=\"$PAGE\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; PAGE=\"$2\"; qs -p \"$ENTRY\" ipc call calculator \"$4\" \"$5\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanPage, encoded, expression ? "openExpr" : "open", expression || cleanPage
+        ]);
+    }
+
+    function closeCalculatorApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/calculator.qml"), "ipc", "call", "calculator", "quit"]);
+    }
+
+    function toggleCalculatorApp(): void {
+        if (!(Config.options?.calculatorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/calculator.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call calculator quit >/dev/null 2>&1 || qs -c ii ipc call calculatorApp open >/dev/null 2>&1",
+            "--", entry
+        ]);
+    }
+
+    /// Standalone ii Programs app (apps/programs.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS. With a desktop id it opens on that program's
+    /// uninstall sheet, where the removal still has to be confirmed.
+    function openProgramsApp(desktopId = ""): void {
+        if (!(Config.options?.programsApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/programs.qml");
+        const id = String(desktopId ?? "");
+        // Pass only encoded data through the compositor's command string.
+        const encoded = encodeURIComponent(id).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16));
+        const floating = Config.options?.programsApp?.openFloating ?? true;
+        const plain = "II_PROGRAMS_UNINSTALL=\"$2\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_PROGRAMS_UNINSTALL=$2 qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_PROGRAMS_UNINSTALL=$2 qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || " + plain
+            : plain;
+        const reuse = id.length > 0 ? "ipc call programs uninstall \"$3\"" : "ipc call programs open";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" " + reuse + " >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, encoded, id
+        ]);
+    }
+
+    function closeProgramsApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/programs.qml"), "ipc", "call", "programs", "quit"]);
+    }
+
+    function toggleProgramsApp(): void {
+        if (!(Config.options?.programsApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/programs.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call programs quit >/dev/null 2>&1 || qs -c ii ipc call programsApp open >/dev/null 2>&1",
             "--", entry
         ]);
     }
@@ -2097,7 +2210,18 @@ Singleton {
 
     /// The mirror session the dock widget drives: scrcpy running either as a
     /// normal window or launched through KDE Connect's lifecycle.
-    readonly property bool phoneMirrorRunning: PhoneScrcpyService.mirrorRunning || KdeConnectService.scrcpyRunning
+    // Read only once the shell exists. Qt gives up on creating a component 10 levels
+    // deep ("Component creation is recursing") and leaves that singleton without its
+    // functions; read here at creation, the phone services sat at the end of
+    // Config > Appearance > BarInteraction > GlobalStates and used the rest of it up.
+    readonly property bool phoneMirrorRunning: root._phoneServicesWanted
+        && (PhoneScrcpyService.mirrorRunning || KdeConnectService.scrcpyRunning)
+    property bool _phoneServicesWanted: false
+    Timer {
+        interval: 0
+        running: true
+        onTriggered: root._phoneServicesWanted = true
+    }
 
     IpcHandler {
         target: "pickColor"
@@ -2809,6 +2933,78 @@ Singleton {
     }
 
     IpcHandler {
+        target: "calculatorApp"
+
+        function open(): void {
+            root.openCalculatorApp("");
+        }
+
+        function openPage(page: string): void {
+            root.openCalculatorApp(String(page ?? ""));
+        }
+
+        function close(): void {
+            root.closeCalculatorApp();
+        }
+
+        function quit(): void {
+            root.closeCalculatorApp();
+        }
+
+        function toggle(): void {
+            root.toggleCalculatorApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "calculatorAppOpen"
+        description: "Opens the standalone ii Calculator app"
+        onPressed: root.openCalculatorApp("")
+    }
+
+    GlobalShortcut {
+        name: "calculatorAppToggle"
+        description: "Toggles the standalone ii Calculator app"
+        onPressed: root.toggleCalculatorApp()
+    }
+
+    IpcHandler {
+        target: "programsApp"
+
+        function open(): void {
+            root.openProgramsApp("");
+        }
+
+        function uninstall(desktopId: string): void {
+            root.openProgramsApp(desktopId);
+        }
+
+        function close(): void {
+            root.closeProgramsApp();
+        }
+
+        function quit(): void {
+            root.closeProgramsApp();
+        }
+
+        function toggle(): void {
+            root.toggleProgramsApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "programsAppOpen"
+        description: "Opens the standalone ii Programs app"
+        onPressed: root.openProgramsApp("")
+    }
+
+    GlobalShortcut {
+        name: "programsAppToggle"
+        description: "Toggles the standalone ii Programs app"
+        onPressed: root.toggleProgramsApp()
+    }
+
+    IpcHandler {
         target: "weatherApp"
 
         function open(): void {
@@ -2984,6 +3180,62 @@ Singleton {
     }
 
     IpcHandler {
+        target: "camera"
+
+        function open(): void {
+            root.openCameraApp();
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/camera.qml"), "ipc", "call", "camera", "quit"]);
+        }
+    }
+
+    IpcHandler {
+        target: "music"
+
+        function _call(action: string): void {
+            Quickshell.execDetached([
+                "bash", "-c",
+                "qs -p \"$(realpath \"$1\")\" ipc call music \"$2\" >/dev/null 2>&1 || true",
+                "--", Quickshell.shellPath("apps/music.qml"), action
+            ]);
+        }
+
+        function open(): void {
+            root.openMusicApp();
+        }
+
+        function quit(): void {
+            _call("quit");
+        }
+
+        function toggle(): void {
+            _call("toggle");
+        }
+
+        function next(): void {
+            _call("next");
+        }
+
+        function previous(): void {
+            _call("previous");
+        }
+    }
+
+    GlobalShortcut {
+        name: "musicOpen"
+        description: "Opens the standalone Music app"
+        onPressed: root.openMusicApp()
+    }
+
+    GlobalShortcut {
+        name: "cameraOpen"
+        description: "Opens the standalone Camera app"
+        onPressed: root.openCameraApp()
+    }
+
+    IpcHandler {
         target: "filemanager"
 
         function open(): void {
@@ -3007,6 +3259,24 @@ Singleton {
         name: "fileManagerOpen"
         description: "Opens the standalone File Manager app"
         onPressed: root.openFileManagerApp("")
+    }
+
+    IpcHandler {
+        target: "texteditor"
+
+        function open(path: string): void {
+            root.openTextEditorApp(String(path ?? ""));
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/texteditor.qml"), "ipc", "call", "texteditor", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "textEditorOpen"
+        description: "Opens the standalone Text Editor"
+        onPressed: root.openTextEditorApp("")
     }
 
     IpcHandler {

@@ -259,11 +259,7 @@ Singleton {
         property int windowRounding: root.windowRounding
     }
 
-    function pushBorderSize(): void {
-        Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { border_size = " + (root.borderless ? "0" : root.borderWidth) + " } })"]);
-    }
-
-    property bool borderless: Config.options.appearance.borderless ?? false
+        property bool borderless: Config.options.appearance.borderless ?? false
     onBorderlessChanged: {
         if (Config.ready) {
             root.pushBorderSize();
@@ -555,53 +551,6 @@ Singleton {
     property bool _isApplyingBorder: false
     property bool _borderReapplyPending: false
 
-    function applyHyprlandBorder() {
-        if (!Config.ready)
-            return;
-        if (root._isApplyingBorder) {
-            root._borderReapplyPending = true;
-            return;
-        }
-        root._isApplyingBorder = true;
-        root.pushBorderSize();
-    }
-
-    Timer {
-        id: hyprlandRuleCooldownTimer
-        interval: 3000
-        repeat: false
-        onTriggered: {
-            root._isApplyingRules = false;
-            if (!root._rulesReapplyPending)
-                return;
-            root._rulesReapplyPending = false;
-            root.applyHyprlandRules();
-        }
-    }
-
-    function applyHyprlandRules() {
-        if (!Config.ready || root._isApplyingRules)
-            return;
-        root._isApplyingRules = true;
-        hyprlandRuleCooldownTimer.restart();
-
-        // Quickshell.execDetached(["hyprctl", "eval", "hl.config({ decoration = { rounding = " + root.windowRounding + " } })"]);
-        root.scheduleBlurUpdate();
-        root.pushHyprlandLayerRules();
-
-        // root.applyHyprlandBorder();
-
-        if (Config.options.appearance.gapsIn !== undefined) {
-            Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { gaps_in = '" + root.effectiveGapsIn + "' } })"]);
-        }
-        if (Config.options.appearance.gapsOut !== undefined) {
-            Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { gaps_out = '" + Config.options.appearance.gapsOut + "' } })"]);
-        }
-
-        let wsStyle = (Config.options.background?.parallax?.vertical ?? false) ? "slidevert" : "slide";
-        // Quickshell.execDetached(["hyprctl", "eval", "hl.animation({ leaf = 'workspaces', enabled = true, speed = 7, bezier = 'menu_decel', style = '" + wsStyle + "' })"]);
-    }
-
     Connections {
         target: HyprlandConfig
         function onReloaded() {
@@ -610,16 +559,6 @@ Singleton {
                 root._rulesReapplyPending = true;
                 return;
             }
-            root.applyHyprlandRules();
-        }
-    }
-
-    Timer {
-        id: startupRoundingTimer
-        interval: 1500
-        running: Config.ready
-        repeat: false
-        onTriggered: {
             root.applyHyprlandRules();
         }
     }

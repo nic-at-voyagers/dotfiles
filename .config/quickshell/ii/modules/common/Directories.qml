@@ -58,6 +58,7 @@ Singleton {
     property string booruDownloads: FileUtils.trimFileProtocol(Directories.pictures + "/homework")
     property string booruDownloadsNsfw: FileUtils.trimFileProtocol(Directories.pictures + "/homework/🌶️")
     property string latexOutput: FileUtils.trimFileProtocol(`${Directories.cache}/media/latex`)
+    property string cursorPictures: FileUtils.trimFileProtocol(`${Directories.cache}/media/cursors`)
     // Named copies of screenshots sent to a phone. kdeconnectd reads the file
     // while the transfer runs, so the copy has to outlive the overlay.
     property string phoneShare: FileUtils.trimFileProtocol(`${Directories.cache}/phone-share`)
@@ -78,6 +79,8 @@ Singleton {
     property string todoDoneHistoryPath: FileUtils.trimFileProtocol(`${Directories.state}/user/todo_done.json`)
     // Calendar dashboard store (spaces, habits, boards, links); read by StudyAutomations.
     property string studyPath: FileUtils.trimFileProtocol(`${Directories.state}/user/study.json`)
+    // Birthdays, anniversaries and countdowns (services/SpecialDates), shared with the Calendar app.
+    property string specialDatesPath: FileUtils.trimFileProtocol(`${Directories.state}/user/special-dates.json`)
     // Snapshot of a remote task provider's list, for standalone apps that cannot reach it.
     property string todoRemoteCachePath: FileUtils.trimFileProtocol(`${Directories.state}/user/generated/todo_remote.json`)
     property string remindersPath: FileUtils.trimFileProtocol(`${Directories.state}/user/reminders.json`)
@@ -125,6 +128,7 @@ Singleton {
     property string notesLinkPreviewsCacheDir: FileUtils.trimFileProtocol(`${Directories.cache}/media/link_previews`)
     property string conflictCachePath: FileUtils.trimFileProtocol(`${Directories.cache}/conflict-killer`)
     property string notificationsPath: FileUtils.trimFileProtocol(`${Directories.cache}/notifications/notifications.json`)
+    property string notificationsImportanceLogPath: FileUtils.trimFileProtocol(`${Directories.state}/user/notifications/importance.jsonl`)
     property string lyricsPath: FileUtils.trimFileProtocol(`${Directories.cache}/lyrics/lyrics.json`)
     property string lyricsCacheDir: FileUtils.trimFileProtocol(`${Directories.cache}/lyrics`)
     property string betterlyricsCachePath: FileUtils.trimFileProtocol(`${Directories.cache}/lyrics/betterlyrics.json`)

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Widgets
+import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
@@ -151,6 +152,7 @@ ColumnLayout {
 
             onClicked: {
                 AppUsage.recordLaunch(modelData.id);
+                WorkspaceHomes.markIntent();
                 modelData.execute();
                 GlobalStates.overviewOpen = false;
             }

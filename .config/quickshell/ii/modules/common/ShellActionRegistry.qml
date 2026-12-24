@@ -33,7 +33,11 @@ Singleton {
             email: ["email", "e-mail", "gmail", "mail", "inbox", "correio"],
             calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"],
             gallery: ["gallery", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
+            music: ["ii music", "música", "musica", "youtube music", "ytmusic", "playlist", "player"],
+            camera: ["camera", "câmera", "webcam", "photo", "foto", "capture", "capturar", "video", "vídeo", "record", "gravar", "selfie"],
             filemanager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"],
+            calculator: ["calculator", "calculadora", "calc", "math", "convert", "units", "conversor"],
+            programs: ["programs", "programas", "installed apps", "apps instalados", "uninstall", "desinstalar", "remove app", "remover", "packages", "pacotes"],
             weather: ["weather", "clima", "tempo", "previsao", "previsão", "forecast", "chuva", "rain", "air quality", "qualidade do ar"]
         };
         return base.concat(extras[action.id] ?? []);
@@ -95,6 +99,32 @@ Singleton {
             enabled: () => Config.options.galleryApp?.enable ?? true
         },
         {
+            id: "camera",
+            name: "Camera",
+            icon: "photo_camera",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-camera.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-camera-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.cameraApp?.enable ?? true
+        },
+        {
+            id: "music",
+            name: "Music",
+            icon: "music_note",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-music.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-music-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-music-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.musicApp?.enable ?? true
+        },
+        {
             id: "filemanager",
             name: "File Manager",
             icon: "folder_open",
@@ -107,14 +137,66 @@ Singleton {
             searchable: true,
             enabled: () => Config.options.fileManagerApp?.enable ?? true
         },
+        {
+            id: "texteditor",
+            name: "Text Editor",
+            icon: "edit_note",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-texteditor.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-texteditor-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor-iipack.png`,
+            keywords: ["text", "editor", "markdown", "md", "notes", "write", "texto"],
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.textEditorApp?.enable ?? true
+        },
         { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => Config.options.vitals?.enable ?? true },
+        {
+            id: "calculator",
+            name: "Calculator",
+            icon: "calculate",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calculator.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-calculator.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calculator-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-calculator-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calculator-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.calculatorApp?.enable ?? true
+        },
+        {
+            id: "programs",
+            name: "Programs",
+            icon: "apps",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-programs.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-programs-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.programsApp?.enable ?? true
+        },
         { id: "weather", name: "Weather", icon: "partly_cloudy_day", category: "shell", searchable: true, enabled: () => Config.options.weatherApp?.enable ?? true }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "filemanager", "vitals", "weather"]
+    readonly property var appIds: ["notes", "clock", "easyEffects", "usage", "modes", "email", "calendar", "gallery", "camera", "music", "filemanager", "texteditor", "vitals", "weather", "calculator", "programs"]
 
-    readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, {
+    function themedLogos(actionId) {
+        const url = Config.appIconUrl(actionId);
+        return url ? {
+            themeIcon: Config.options.appIcons[actionId],
+            customLogo: url,
+            customLogoFallback: url,
+            customMonoLogo: url,
+            customMonoLogoFallback: url,
+            customIiPackLogo: ""
+        } : {};
+    }
+
+    readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, root.themedLogos(action.id), {
         keywords: action.keywords ?? root.keywordsFor(action),
         app: root.appIds.includes(action.id),
         prominent: action.prominent === true,
@@ -152,14 +234,35 @@ Singleton {
             GlobalStates.openGalleryApp("");
             return;
         }
+        if (actionId === "music") {
+            GlobalStates.openMusicApp();
+            return;
+        }
+        if (actionId === "camera") {
+            GlobalStates.openCameraApp();
+            return;
+        }
         if (actionId === "filemanager") {
             GlobalStates.openFileManagerApp("");
+            return;
+        }
+        if (actionId === "texteditor") {
+            GlobalStates.openTextEditorApp("");
             return;
         }
         if (actionId === "vitals") {
             GlobalStates.openVitalsApp("");
             return;
         }
+        if (actionId === "calculator") {
+            GlobalStates.openCalculatorApp("");
+            return;
+        }
+        if (actionId === "programs") {
+            GlobalStates.openProgramsApp("");
+            return;
+        }
+
         if (actionId === "weather") {
             GlobalStates.openWeatherApp("");
             return;

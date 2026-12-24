@@ -156,26 +156,13 @@ Item {
                                     : Appearance.colors.colSubtext
                             }
 
-                            Rectangle {
-                                implicitWidth: appBadgeText.implicitWidth + 16
-                                implicitHeight: 22
-                                radius: Appearance.rounding.full
-                                color: Appearance.colors.colSecondaryContainer
-
-                                StyledText {
-                                    id: appBadgeText
-                                    anchors.centerIn: parent
-                                    text: Translation.tr("Android app · v1.0 out now")
-                                    font.pixelSize: Appearance.font.pixelSize.smaller - 1
-                                    font.weight: Font.DemiBold
-                                    color: Appearance.colors.colOnSecondaryContainer
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: Qt.openUrlExternally("https://github.com/P3DROVFX/ii-tools/releases/latest")
-                                }
+                            HeroBadge {
+                                text: Translation.tr("Android app")
+                                onClicked: Qt.openUrlExternally("https://github.com/P3DROVFX/ii-tools/releases/latest")
+                            }
+                            HeroBadge {
+                                text: Translation.tr("Web app for iPhone, iPad and more")
+                                onClicked: page.contentY = Math.max(0, webSection.mapToItem(hero, 0, 0).y - 12)
                             }
                         }
 
@@ -262,8 +249,8 @@ Item {
         AppSettingsSection {
             Layout.topMargin: 4
             symbol: "smartphone"
-            title: Translation.tr("Paired phones")
-            description: Translation.tr("Manage the local link helper binary and pair an Android device over LAN.")
+            title: Translation.tr("Android phones")
+            description: Translation.tr("With the ii tools app, paired by a QR code.")
 
             HelperCard {
                 Layout.fillWidth: true
@@ -391,18 +378,28 @@ fi`]
 
         }
 
-        // ── Featured Stream Deck & Commands workspace ───────────────────
-        DeckCommandsSection {
-            Layout.fillWidth: true
+        // ── iPhone, iPad and other devices (the web app) ────────────────
+        WebDevicesSection {
+            id: webSection
             Layout.topMargin: 6
+            Layout.fillWidth: true
+        }
+
+        // ── Featured Stream Deck & Commands workspace ───────────────────
+        LazyBlock {
+            Layout.topMargin: 6
+            placeholderHeight: 220
+            DeckCommandsSection {}
         }
 
         // ── Sync integrations (6 tiles via explicit-height Flow) ────────
-        AppSettingsSection {
+        LazyBlock {
             Layout.topMargin: 6
-            symbol: "sync"
-            title: Translation.tr("Phone sync")
-            description: Translation.tr("Live updates, notifications, calls and their audio, battery status, and screenshots.")
+            placeholderHeight: 820
+            AppSettingsSection {
+                symbol: "sync"
+                title: Translation.tr("Phone sync")
+                description: Translation.tr("Live updates, notifications, calls and their audio, battery status, and screenshots.")
 
             Item {
                 id: syncTilesBox
@@ -809,19 +806,24 @@ fi`]
                     }
                 }
             }
+            }
         }
 
         // ── Phone calendar ──────────────────────────────────────────────
-        PhoneCalendarSettings {
+        LazyBlock {
             Layout.topMargin: 6
+            placeholderHeight: 220
+            PhoneCalendarSettings {}
         }
 
         // ── Control, media & sharing (12 tiles via explicit-height Flow) ─
-        AppSettingsSection {
+        LazyBlock {
             Layout.topMargin: 6
-            symbol: "tune"
-            title: Translation.tr("Control, media & sharing")
-            description: Translation.tr("Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable.")
+            placeholderHeight: 1100
+            AppSettingsSection {
+                symbol: "tune"
+                title: Translation.tr("Control, media & sharing")
+                description: Translation.tr("Remote input, media transport, shared storage, stream deck, Wake-on-LAN, access away from home, and the USB cable.")
 
             Item {
                 id: controlTilesBox
@@ -1156,6 +1158,17 @@ fi`]
 
             AppToggleRow {
                 Layout.topMargin: 4
+                visible: Config.options.iiTools.gallery.enable
+                symbol: "shelves"
+                title: Translation.tr("Phone media in Drop Shelf")
+                description: Translation.tr("Show the phone's recent photos and videos in the dock and desktop Drop Shelf")
+                help: Translation.tr("Shared with the Shelf settings. Off: the phone's photos and videos stay only in the Gallery tab and are not synced to the shelf.")
+                checked: Config.options.dock.utilities.shelf.phoneRecents
+                onToggled: value => Config.options.dock.utilities.shelf.phoneRecents = value
+            }
+
+            AppToggleRow {
+                Layout.topMargin: 4
                 visible: Config.options.iiTools.screen.enable
                 symbol: "wifi"
                 title: Translation.tr("Phone as a monitor over Wi-Fi")
@@ -1277,14 +1290,17 @@ fi`]
                     ? Translation.tr("PipeWire webcam output needs FFmpeg with H.264 decoding and GStreamer's PipeWire plugins. See the Phone sidebar's Webcam card for copyable commands.")
                     : Translation.tr("Virtual camera output needs FFmpeg with H.264 decoding and the v4l2loopback kernel module. See the Phone sidebar's Webcam card for copyable commands.")
             }
+            }
         }
 
         // ── Other PCs (PC link) ─────────────────────────────────────────
-        AppSettingsSection {
+        LazyBlock {
             Layout.topMargin: 6
-            symbol: "devices"
-            title: Translation.tr("Other PCs")
-            description: Translation.tr("PCs linked straight to this one, without the phone in between. Link them once from the ii tools app: Your PCs → Link.")
+            placeholderHeight: 280
+            AppSettingsSection {
+                symbol: "devices"
+                title: Translation.tr("Other PCs")
+                description: Translation.tr("PCs linked straight to this one, without the phone in between. Link them once from the ii tools app: Your PCs → Link.")
 
             AppToggleRow {
                 symbol: "lan"
@@ -1473,13 +1489,16 @@ fi`]
                     pc: modelData
                 }
             }
+            }
         }
 
         // ── Do Not Disturb ──────────────────────────────────────────────
-        AppSettingsSection {
+        LazyBlock {
             Layout.topMargin: 6
-            symbol: "do_not_disturb_on"
-            title: Translation.tr("Do Not Disturb")
+            placeholderHeight: 260
+            AppSettingsSection {
+                symbol: "do_not_disturb_on"
+                title: Translation.tr("Do Not Disturb")
 
             AppToggleRow {
                 symbol: "sync"
@@ -1545,14 +1564,18 @@ fi`]
                     .concat(Modes.modes.map(m => ({ label: m.name, icon: m.icon || "tune", value: m.id })))
                 onSelected: newValue => Config.options.iiTools.dnd.phoneTurnsOn = newValue
             }
+            }
         }
 
         // ── Connection & diagnostics ────────────────────────────────────
-        AppSettingsSection {
+        LazyBlock {
+            id: diagBlock
             Layout.topMargin: 6
-            symbol: "monitor_heart"
-            title: Translation.tr("Connection & diagnostics")
-            description: Translation.tr("Local TLS verified by pairing fingerprint; works over LAN and Tailscale.")
+            placeholderHeight: 360
+            AppSettingsSection {
+                symbol: "monitor_heart"
+                title: Translation.tr("Connection & diagnostics")
+                description: Translation.tr("Local TLS verified by pairing fingerprint; works over LAN and Tailscale.")
 
             AppStepperRow {
                 symbol: "settings_ethernet"
@@ -1613,6 +1636,7 @@ fi`]
                     text: IiLinkService.fingerprint !== "" ? IiLinkService.fingerprint.match(/.{1,4}/g).slice(0, 8).join(" ") + " …" : "—"
                 }
             }
+            }
         }
     }
 
@@ -1624,7 +1648,7 @@ fi`]
         interval: 2000
         repeat: true
         triggeredOnStart: true
-        running: root.visible && IiLinkService.running && IiLinkService.helperPid > 0
+        running: diagBlock.built && root.visible && IiLinkService.running && IiLinkService.helperPid > 0
         onTriggered: {
             statsProc.running = false;
             statsProc.running = true;
@@ -1642,6 +1666,31 @@ fi`]
     }
 
     // ── Components ──────────────────────────────────────────────────────
+    component HeroBadge: Rectangle {
+        id: badge
+        property alias text: badgeText.text
+        signal clicked()
+
+        implicitWidth: badgeText.implicitWidth + 16
+        implicitHeight: 22
+        radius: Appearance.rounding.full
+        color: Appearance.colors.colSecondaryContainer
+
+        StyledText {
+            id: badgeText
+            anchors.centerIn: parent
+            font.pixelSize: Appearance.font.pixelSize.smaller - 1
+            font.weight: Font.DemiBold
+            color: Appearance.colors.colOnSecondaryContainer
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: badge.clicked()
+        }
+    }
+
     component HeroPill: Rectangle {
         id: pill
         property string symbol: ""
@@ -1762,7 +1811,7 @@ fi`]
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("PAIRED PHONES")
+                        text: Translation.tr("ANDROID APP")
                         font.pixelSize: Appearance.font.pixelSize.smaller - 1
                         font.variableAxes: ({ "wght": 800, "wdth": 115, "ROND": 0 })
                         font.letterSpacing: 1.5
@@ -1781,7 +1830,7 @@ fi`]
                                 return Translation.tr("1 phone paired");
                             if (pairBanner.peerCount > 1)
                                 return Translation.tr("%1 phones paired").arg(pairBanner.peerCount);
-                            return Translation.tr("Bring your phone in");
+                            return Translation.tr("Bring your Android phone in");
                         }
                         font.pixelSize: 26
                         font.variableAxes: ({ "wght": 800, "wdth": 110, "ROND": 20 })

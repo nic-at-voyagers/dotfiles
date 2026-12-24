@@ -16,6 +16,8 @@ Singleton {
     id: root
 
     // ── Settings lifecycle & navigation ──────────────────────────────────────
+    // IslandPolicy checks the bar in both centered and floating modes.
+    readonly property bool barEnabled: ShellModePolicy.barEnabled
     property bool settingsOpen: false
     property bool settingsSuspendedForScreenshot: false
     property string settingsPendingPageName: ""
@@ -199,6 +201,32 @@ Singleton {
     function openGalleryApp(path = ""): void {
         const target = String(path ?? "");
         root._shellIpc(target ? ["gallery", "openPath", target] : ["gallery", "open"]);
+    }
+
+    function openTextEditorApp(path = ""): void {
+        const target = String(path ?? "");
+        root._shellIpc(["texteditor", "open", target]);
+    }
+
+    function openMusicApp(): void {
+        if (!(Config.options?.musicApp?.enable ?? true))
+            return;
+        const floating = Config.options?.musicApp?.openFloating ?? true;
+        Quickshell.execDetached([Directories.scriptPath + "/ytmusic/launch.sh", floating ? "--floating" : "--tiling"]);
+    }
+
+    function openCameraApp(): void {
+        root._shellIpc(["camera", "open"]);
+    }
+
+    function openCalculatorApp(page = ""): void {
+        const p = String(page ?? "");
+        root._shellIpc(p ? ["calculatorApp", "openPage", p] : ["calculatorApp", "open"]);
+    }
+
+    function openProgramsApp(desktopId = ""): void {
+        const id = String(desktopId ?? "");
+        root._shellIpc(id ? ["programsApp", "uninstall", id] : ["programsApp", "open"]);
     }
 
     function openWeatherApp(page = ""): void {

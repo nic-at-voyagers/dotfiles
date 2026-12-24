@@ -1002,36 +1002,37 @@ class TestWidgetPlacementsFollowScreens(unittest.TestCase):
             "activeWidgets": [{"id": "clock_1", "x": 1000, "y": 500, "scale": 1.5,
                                "positions": {"eDP-1": fork}}]}}
 
-    def test_unstamped_fork_maps_from_reference(self):
+    def test_old_preset_preserves_coordinates_for_runtime_mapping(self):
         preset = self.preset({"x": 1000, "y": 500, "scale": 1.5})
-        merged = copy.deepcopy(preset)
-        presets_helper.localize_widget_placements(
-            merged, preset, {"eDP-1": {"width": 1536, "height": 864}})
-        fork = merged["background"]["activeWidgets"][0]["positions"]["eDP-1"]
-        self.assertEqual((fork["x"], fork["y"]), (800, 400))
-        self.assertAlmostEqual(fork["scale"], 1.2)
+        entry = preset["background"]["activeWidgets"][0]
+        entry["lockPositions"] = {"HDMI-A-1": {"x": 50, "y": 30}}
+        merged = merge_preset_into_config(preset, {})
+        entry = merged["background"]["activeWidgets"][0]
+        for placement in (entry, entry["positions"]["eDP-1"], entry["lockPositions"]["HDMI-A-1"]):
+            self.assertEqual((placement["refWidth"], placement["refHeight"]), (1920, 1080))
+        fork = entry["positions"]["eDP-1"]
+        self.assertEqual((fork["x"], fork["y"], fork["scale"]), (1000, 500, 1.5))
+        self.assertNotIn("scale", entry["lockPositions"]["HDMI-A-1"])
 
-    def test_stamp_wins_and_is_dropped(self):
-        preset = self.preset({"x": 1280, "y": 720, "refWidth": 2560, "refHeight": 1440})
-        merged = copy.deepcopy(preset)
-        presets_helper.localize_widget_placements(
-            merged, preset, {"eDP-1": {"width": 1280, "height": 720}})
-        fork = merged["background"]["activeWidgets"][0]["positions"]["eDP-1"]
-        self.assertEqual((fork["x"], fork["y"]), (640, 360))
-        # No scale of its own: it showed entry.scale, mapped the same way.
-        self.assertAlmostEqual(fork["scale"], 0.75)
-        self.assertNotIn("refWidth", fork)
+    def test_reexport_preserves_author_stamp_and_inherited_scale(self):
+        original = {"x": 3200, "y": 720, "refWidth": 3440, "refHeight": 1440}
+        preset = self.preset(original.copy())
+        presets_helper.preserve_widget_references(preset)
+        presets_helper.stamp_widget_forks(preset, {"eDP-1": {"width": 1366, "height": 768}})
+        presets_helper.normalize_active_widgets(preset)
+        entry = preset["background"]["activeWidgets"][0]
+        self.assertEqual(entry["positions"]["eDP-1"], original)
+        self.assertEqual((entry["refWidth"], entry["refHeight"], entry["scale"]), (3440, 1440, 1.5))
 
-    def test_same_screen_and_unknown_screen_untouched(self):
-        preset = self.preset({"x": 1000, "y": 500, "scale": 1.5, "refWidth": 1920, "refHeight": 1080})
-        merged = copy.deepcopy(preset)
-        presets_helper.localize_widget_placements(merged, preset, {"DP-1": {"width": 1366, "height": 768}})
-        fork = merged["background"]["activeWidgets"][0]["positions"]["eDP-1"]
-        # A screen the importer lacks keeps its stamp for the shell's fallback.
-        self.assertEqual(fork["refWidth"], 1920)
-        presets_helper.localize_widget_placements(merged, preset, {"eDP-1": {"width": 1920, "height": 1080}})
-        self.assertEqual((fork["x"], fork["scale"]), (1000, 1.5))
-        self.assertNotIn("refWidth", fork)
+    def test_phone_mirror_placement_does_not_travel(self):
+        real = {"x": 96, "y": 1103, "scale": 1.2, "refWidth": 2560, "refHeight": 1600}
+        preset = self.preset(real.copy())
+        entry = preset["background"]["activeWidgets"][0]
+        entry["positions"] = {"II-PHONE": {"x": 31, "y": 384, "scale": 0.9}, "eDP-1": real.copy()}
+        entry.update({"x": 31, "y": 384, "scale": 0.9})
+        presets_helper.preserve_widget_references(preset)
+        self.assertEqual(entry["positions"], {"eDP-1": real})
+        self.assertEqual({k: entry[k] for k in real}, real)
 
     def test_export_stamps_forks_with_logical_size(self):
         data = self.preset({"x": 10, "y": 20})
@@ -1803,6 +1804,25 @@ class TestModesStayLocal(unittest.TestCase):
         merged = {"modes": {"enable": False, "modes": [self.MODE]}}
         presets_helper.restore_local_only(merged, current)
         self.assertEqual(merged["modes"], current["modes"])
+
+
+class TestWorkspaceHomesStayLocal(unittest.TestCase):
+    """Home workspaces never leave a machine in a preset, nor overwrite the importer's."""
+
+    HOME = {"apps": [{"name": "Discord", "icon": "discord", "windowClass": "discord"}],
+            "slot": 1, "screen": "", "modes": [], "enabled": True}
+
+    def test_homes_stripped_on_export(self):
+        data = {"bar": {"workspaces": {"shown": 10, "homes": [self.HOME]}}}
+        sanitized = presets_helper.sanitize_data(copy.deepcopy(data), "/home/testuser")
+        self.assertNotIn("homes", sanitized["bar"]["workspaces"])
+        self.assertEqual(sanitized["bar"]["workspaces"]["shown"], 10)
+
+    def test_restore_local_only_hands_back_homes(self):
+        current = {"bar": {"workspaces": {"homes": []}}}
+        merged = {"bar": {"workspaces": {"homes": [self.HOME]}}}
+        presets_helper.restore_local_only(merged, current)
+        self.assertEqual(merged["bar"]["workspaces"]["homes"], [])
 
 
 class TestClockAndIntrusiveModeStayLocal(unittest.TestCase):

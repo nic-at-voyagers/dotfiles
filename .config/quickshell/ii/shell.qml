@@ -21,6 +21,9 @@
 // (lock screen wallpaper, video editor preview), so software decoding is enough.
 //@ pragma Env QT_FFMPEG_DECODING_HW_DEVICE_TYPES=
 //@ pragma Env QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=
+// NVIDIA's driver busy-waits in the render threads by default: a video wallpaper spent three times
+// the CPU waiting for the GPU. Processes started by the shell keep the original environment.
+//@ pragma DefaultEnv __GL_YIELD=USLEEP
 // Qt falls back to the basic render loop on NVIDIA's Wayland EGL, which renders every window in
 // turn on the GUI thread. When the GPU has clocked down after a while idle, the driver spin-waits
 // there for 50-200 ms and every GUI-driven animation (the overview's opening zoom first) jumps.
@@ -211,6 +214,27 @@ ShellRoot {
             } else if (welcomeLoader.keptAlive) {
                 welcomeUnloadTimer.restart();
             }
+        }
+    }
+
+    // Every open right-click menu closes on a workspace switch (Super+number,
+    // a touchpad swipe, a special workspace): ContextMenus.dismissAll.
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event.name === "activespecialv2") {
+                ContextMenus.dismissAll();
+                return;
+            }
+            if (event.name !== "workspacev2")
+                return;
+            // Focus moving to a monitor whose workspace is already on screen
+            // (the click that opened a menu there) is not a switch. Read before
+            // HyprlandData refreshes: its update is an async hyprctl call.
+            const id = parseInt(String(event.data).split(",")[0]);
+            const onScreen = (HyprlandData.monitors ?? []).some(m => m?.activeWorkspace?.id === id);
+            if (!onScreen)
+                ContextMenus.dismissAll();
         }
     }
 

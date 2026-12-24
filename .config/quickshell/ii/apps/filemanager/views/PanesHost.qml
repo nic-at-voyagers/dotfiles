@@ -7,6 +7,8 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import ".."
+// Opened by address below: stock Quickshell finds what these folders use only if they are imported.
+import "../repos" as ReposFiles
 
 /**
  * Dual side-by-side split-pane host matching Expressive File Manager's Panes.tsx.
@@ -83,11 +85,13 @@ Item {
                 readonly property bool isActive: root.activePaneIndex === index
                 readonly property bool isSmartPage: loc.startsWith("smart:")
                 readonly property bool isSpaceLensPage: loc === "spacelens"
-                readonly property bool isFolderPage: loc !== "home" && loc !== "repos" && loc !== "settings" && !isSmartPage && !isSpaceLensPage && loc !== "games" && loc !== "rules" && loc !== "workspaces"
+                readonly property bool isFolderSpacePage: loc.startsWith("space:")
+                readonly property bool isFolderPage: loc !== "home" && loc !== "repos" && loc !== "settings" && !isSmartPage && !isSpaceLensPage && !isFolderSpacePage && loc !== "games" && loc !== "rules" && loc !== "workspaces"
                 readonly property string pageKind: {
                     if (isFolderPage) return "folder";
                     if (isSmartPage) return "smart";
                     if (isSpaceLensPage) return "spacelens";
+                    if (isFolderSpacePage) return "folderspace";
                     if (loc === "home" || loc === "repos" || loc === "settings" || loc === "workspaces" || loc === "rules" || loc === "games")
                         return loc;
                     return "home";
@@ -299,6 +303,11 @@ Item {
                                     });
                                 } else if (kind === "spacelens") {
                                     setSource(Qt.resolvedUrl("../hubs/SpaceLensView.qml"), {
+                                        store: root.store,
+                                        paneIndex: paneBox.index
+                                    });
+                                } else if (kind === "folderspace") {
+                                    setSource(Qt.resolvedUrl("../hubs/FolderSpaceView.qml"), {
                                         store: root.store,
                                         paneIndex: paneBox.index
                                     });

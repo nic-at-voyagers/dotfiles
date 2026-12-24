@@ -225,6 +225,67 @@ Singleton {
         root.jobs = next;
     }
 
+    // ── Shell jobs with a live notification (video render, …) ──
+    // id -> the live notification's id, or -1 once the user dismissed it by hand: the
+    // island keeps the job, the card does not come back until the job ends.
+    property var _liveJobNotifs: ({})
+
+    /**
+     * A shell job (`reportShellJob`) that also shows as a live notification card.
+     *
+     * `live` is the card: `appName`, `appIcon` (freedesktop, for the notification),
+     * `iconName` (Material Symbol), `status`, `detail`, `chipLabel`, `chipValue`,
+     * `progress` (0..1, or -1 for none), `indeterminate`, and optionally an action button
+     * (`actionLabel`, `actionIcon`, `onAction`). The card is quiet: it goes into the list
+     * without a popup, since whoever started the job is already looking at it.
+     */
+    function reportLiveJob(id, job, live) {
+        root.reportShellJob(id, job);
+        const nid = root._liveJobNotifs[id];
+        if (nid === -1)
+            return;
+        const existing = nid !== undefined ? Notifications.findTrackedNotification(nid) : null;
+        if (nid !== undefined && !existing) {
+            const dismissed = Object.assign({}, root._liveJobNotifs);
+            dismissed[id] = -1;
+            root._liveJobNotifs = dismissed;
+            return;
+        }
+        if (existing) {
+            existing.summary = live.status ?? "";
+            existing.body = live.detail ?? "";
+            existing.liveData = live;
+            return;
+        }
+        const createdId = Notifications.publishInternalNotification({
+            appName: live.appName ?? "",
+            appIcon: live.appIcon ?? "",
+            summary: live.status ?? "",
+            body: live.detail ?? "",
+            live: true,
+            liveData: live,
+            quiet: true
+        });
+        if (createdId !== null && createdId !== undefined) {
+            const next = Object.assign({}, root._liveJobNotifs);
+            next[id] = createdId;
+            root._liveJobNotifs = next;
+        }
+    }
+
+    /** Ends a `reportLiveJob`: the island lingers as `finishShellJob` does, the card goes. */
+    function finishLiveJob(id, state, doneText) {
+        root.finishShellJob(id, state, doneText);
+        const nid = root._liveJobNotifs[id];
+        if (nid === undefined)
+            return;
+        if (nid !== -1 && Notifications.findTrackedNotification(nid))
+            Notifications.discardNotification(nid);
+        const next = Object.assign({}, root._liveJobNotifs);
+        delete next[id];
+        root._liveJobNotifs = next;
+    }
+
     function scanNotificationsForProgress() {
         let now = Date.now();
         let nextJobs = root.jobs.filter(j => j.source !== "notification");
@@ -265,6 +326,21 @@ Singleton {
 
     // ── Standalone File Manager live transfer bridge (Dynamic Island + Live Notification) ──
     property var _fmLiveNotifs: ({})
+    property var _fmFinishedIds: ({})
+    property var _fmLastSeq: ({})
+
+    function _pruneFmFinishedIds(now) {
+        const src = root._fmFinishedIds;
+        let pruned = null;
+        for (const key in src) {
+            if (now - src[key] > 60000) {
+                if (!pruned) pruned = Object.assign({}, src);
+                delete pruned[key];
+            }
+        }
+        if (pruned)
+            root._fmFinishedIds = pruned;
+    }
 
     function _syncFmLiveNotification(id, data) {
         const nid = root._fmLiveNotifs[id];
@@ -330,6 +406,19 @@ Singleton {
             try { data = JSON.parse(payloadJson); } catch (e) { return; }
             const id = String(data.id ?? "").trim();
             if (!id) return;
+            if (root._fmFinishedIds[id] !== undefined)
+                return;
+            if (data.seq !== undefined && data.seq !== null) {
+                const seq = Number(data.seq);
+                const prevSeq = root._fmLastSeq[id];
+                if (isFinite(seq) && prevSeq !== undefined && seq <= prevSeq)
+                    return;
+                if (isFinite(seq)) {
+                    const nextSeq = Object.assign({}, root._fmLastSeq);
+                    nextSeq[id] = seq;
+                    root._fmLastSeq = nextSeq;
+                }
+            }
             const pct = Math.max(0, Math.min(100, Math.round(Number(data.percent ?? 0))));
             const opIcon = String(data.icon ?? (data.op === "move" ? "drive_file_move"
                 : (data.op === "extract" || data.op === "compress" ? "folder_zip" : "content_copy")));
@@ -354,6 +443,16 @@ Singleton {
             try { data = JSON.parse(payloadJson); } catch (e) { return; }
             const id = String(data.id ?? "").trim();
             if (!id) return;
+            const now = Date.now();
+            root._pruneFmFinishedIds(now);
+            const nextFin = Object.assign({}, root._fmFinishedIds);
+            nextFin[id] = now;
+            root._fmFinishedIds = nextFin;
+            if (root._fmLastSeq[id] !== undefined) {
+                const nextSeq = Object.assign({}, root._fmLastSeq);
+                delete nextSeq[id];
+                root._fmLastSeq = nextSeq;
+            }
             const state = String(data.state ?? "completed");
             const doneText = String(data.doneText ?? "");
             root.finishShellJob("fm_" + id, state, doneText);
@@ -362,6 +461,7 @@ Singleton {
                 Notifications.publishInternalNotification({
                     appName: "File Manager",
                     appIcon: "system-file-manager",
+                    category: state === "failed" ? "transfer.error" : "transfer.complete",
                     summary: String(data.summary ?? doneText ?? Translation.tr("Transfer complete")),
                     body: String(data.body ?? ""),
                     urgency: state === "failed" ? "critical" : "normal",

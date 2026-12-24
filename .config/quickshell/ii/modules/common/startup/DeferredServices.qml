@@ -47,6 +47,8 @@ Scope {
             WaterReminderService.enabled;
         if (Config.options?.calendar?.timetable?.notifications?.enable)
             CalendarNotifier.enabled;
+        SpecialDates.ready; // Touch singleton: moves the old countdowns out of config.json and serves their reminders
+        WellbeingService.sessionStart; // Touch singleton: the break session and the Calendar app's wellbeing IPC
         SpaceSessions.running; // Space session IPC and Pomodoro completion
         StudyAutomations.enabled; // Dashboard focus-at-event-start and habit reminders; idles without automations in study.json
         Todo.list; // Touch singleton: monitors due task notifications and done history
@@ -97,6 +99,7 @@ Scope {
         TouchpadGestures.enabled; // Keeps the compositor's touchpad gesture snapshot in step with the config
         if (Config.options?.bar?.workspaces?.arranger?.autoCloseGaps ?? false)
             WorkspaceArranger.enabled; // Start the arranger's watcher only when auto-close gaps is enabled
+        WorkspaceHomes.count; // Keeps Hyprland's copy of the home workspaces in step with config and Modes
         // IconThemes is loaded by the settings page when its data is actually needed.
         IiIconPack.busy; // Touch singleton: registers the iconPack IPC; idle until Settings or IPC asks for something
         if (Config.options?.dictation?.enabled)

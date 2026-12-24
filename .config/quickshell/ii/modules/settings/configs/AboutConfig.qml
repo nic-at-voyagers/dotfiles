@@ -686,6 +686,21 @@ Item {
             }
         }
 
+        // ── New: ii tools on iPhone and iPad. The whole banner opens its page ──
+        LaunchBanner {
+            visible: (Config.options?.policies?.phone ?? 1) !== 0
+            Layout.fillWidth: true
+            script: "render_iitools_launch_banner.py"
+            art: "iitools-launch-banner.png"
+            tip: Translation.tr("Connect an iPhone or iPad")
+            onClicked: {
+                const settings = root.QsWindow.window?.settingsController;
+                const index = settings?.pageIndexById?.("devicesPhone") ?? -1;
+                if (index >= 0)
+                    settings.openDestination(index, "devices/IiToolsConfig.qml", Translation.tr("iPhone, iPad and other devices"));
+            }
+        }
+
         // ── How updates are found and applied ──
         ContentSection {
             icon: "tune"

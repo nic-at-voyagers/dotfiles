@@ -20,6 +20,8 @@ import qs.modules.common.widgets
 import "./filemanager"
 import "./filemanager/chrome"
 import "./filemanager/views"
+// Opened by address below: stock Quickshell finds what these folders use only if they are imported.
+import "./filemanager/details" as DetailsFiles
 
 ApplicationWindow {
     id: root
@@ -125,6 +127,10 @@ ApplicationWindow {
 
     FileManagerStore {
         id: store
+        panesPushOccupied: (detailsPanelLoader.item?.pushOccupied ?? 0) + (connectServerLoader.item?.pushOccupied ?? 0)
+            + (conflictSheetLoader.item?.pushOccupied ?? 0) + (passwordSheetLoader.item?.pushOccupied ?? 0) + (batchRenameLoader.item?.pushOccupied ?? 0) + sidebar.pushOccupied
+        panesPushTarget: (detailsPanelLoader.item?.pushTarget ?? 0) + (connectServerLoader.item?.pushTarget ?? 0)
+            + (conflictSheetLoader.item?.pushTarget ?? 0) + (passwordSheetLoader.item?.pushTarget ?? 0) + (batchRenameLoader.item?.pushTarget ?? 0) + sidebar.pushTarget
         onPrefsLoadedChanged: if (prefsLoaded) root._applyInitialGeometry()
         onNavigationChanged: {
             gcTimer.restart();
@@ -495,7 +501,8 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.topMargin: FileManagerStyle.paneGap
-                        spacing: FileManagerStyle.paneGap
+                        // Each side sheet carries its own gap (M3ESideSheetSlot).
+                        spacing: 0
 
                         // Dual side-by-side PanesHost (Phase 5)
                         PanesHost {
@@ -514,18 +521,31 @@ ApplicationWindow {
                             asynchronous: true
                             Layout.fillHeight: true
                             readonly property bool wantOpen: root.fmStore.detailsVisible
-                            Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen ? FileManagerStyle.detailsWidthNormal : 0)
-                            Layout.leftMargin: item ? item.Layout.leftMargin : (wantOpen ? 0 : -FileManagerStyle.paneGap)
-                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            // A sheet restored open at window start holds its width from the first frame;
+                            // any later one is loaded at 0 and slides in.
+                            property bool slideIn: false
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen && !slideIn ? FileManagerStyle.detailsWidthNormal : 0)
+                            Layout.leftMargin: item ? item.Layout.leftMargin : (wantOpen && !slideIn ? FileManagerStyle.paneGap : 0)
+                            // Not a binding on `item`: deactivating destroys the item, which re-ran
+                            // such a binding while `active` was being written (a binding loop).
+                            property bool sheetMounted: false
+                            active: wantOpen || sheetMounted
                             visible: active
                             onActiveChanged: {
                                 if (active) {
-                                    setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), { store: root.fmStore });
+                                    setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), { store: root.fmStore, slideIn: slideIn });
                                 } else {
                                     source = "";
+                                    // Saved prefs can close the sheet before its first load.
+                                    slideIn = true;
                                 }
                             }
+                            onLoaded: {
+                                slideIn = true;
+                                sheetMounted = item.shouldMount;
+                            }
                             Component.onCompleted: {
+                                slideIn = !active;
                                 if (active && !item)
                                     Qt.callLater(() => {
                                         if (detailsPanelLoader.active && !detailsPanelLoader.item)
@@ -535,6 +555,7 @@ ApplicationWindow {
                             Connections {
                                 target: detailsPanelLoader.item
                                 function onTrashMutated() { sidebar.refreshTrashCount(); }
+                                function onShouldMountChanged() { detailsPanelLoader.sheetMounted = detailsPanelLoader.item.shouldMount; }
                             }
                         }
 
@@ -544,15 +565,21 @@ ApplicationWindow {
                             Layout.fillHeight: true
                             readonly property bool wantOpen: !!root.fmStore.connectServerOpen
                             Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
-                            Layout.leftMargin: item ? item.Layout.leftMargin : -FileManagerStyle.paneGap
-                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            Layout.leftMargin: item ? item.Layout.leftMargin : 0
+                            property bool sheetMounted: false
+                            active: wantOpen || sheetMounted
                             visible: active
                             onActiveChanged: {
                                 if (active) {
-                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConnectServerSheet.qml"), { store: root.fmStore });
+                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConnectServerSheet.qml"), { store: root.fmStore, slideIn: true });
                                 } else {
                                     source = "";
                                 }
+                            }
+                            onLoaded: sheetMounted = item.shouldMount
+                            Connections {
+                                target: connectServerLoader.item
+                                function onShouldMountChanged() { connectServerLoader.sheetMounted = connectServerLoader.item.shouldMount; }
                             }
                         }
 
@@ -562,15 +589,45 @@ ApplicationWindow {
                             Layout.fillHeight: true
                             readonly property bool wantOpen: TransferService.pendingConflict !== null
                             Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
-                            Layout.leftMargin: item ? item.Layout.leftMargin : -FileManagerStyle.paneGap
-                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            Layout.leftMargin: item ? item.Layout.leftMargin : 0
+                            property bool sheetMounted: false
+                            active: wantOpen || sheetMounted
                             visible: active
                             onActiveChanged: {
                                 if (active) {
-                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConflictSheet.qml"));
+                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConflictSheet.qml"), { slideIn: true });
                                 } else {
                                     source = "";
                                 }
+                            }
+                            onLoaded: sheetMounted = item.shouldMount
+                            Connections {
+                                target: conflictSheetLoader.item
+                                function onShouldMountChanged() { conflictSheetLoader.sheetMounted = conflictSheetLoader.item.shouldMount; }
+                            }
+                        }
+
+                        // Archive Password Side Sheet (URL-loaded on demand; 0 startup compile cost)
+                        Loader {
+                            id: passwordSheetLoader
+                            Layout.fillHeight: true
+                            readonly property bool wantOpen: TransferService.pendingPassword !== null
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
+                            Layout.leftMargin: item ? item.Layout.leftMargin : 0
+                            property bool sheetMounted: false
+                            active: wantOpen || sheetMounted
+                            visible: active
+                            onActiveChanged: {
+                                if (active) {
+                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ArchivePasswordSheet.qml"), { slideIn: true });
+                                } else {
+                                    source = "";
+                                }
+                            }
+                            onLoaded: sheetMounted = item.shouldMount
+                            Connections {
+                                target: passwordSheetLoader.item
+                                function onShouldMountChanged() { passwordSheetLoader.sheetMounted = passwordSheetLoader.item.shouldMount; }
                             }
                         }
 
@@ -580,15 +637,21 @@ ApplicationWindow {
                             Layout.fillHeight: true
                             readonly property bool wantOpen: !!(root.fmStore.batchRenameOpen && (root.fmStore.batchRenameItems?.length ?? 0) >= 2)
                             Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
-                            Layout.leftMargin: item ? item.Layout.leftMargin : -FileManagerStyle.paneGap
-                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            Layout.leftMargin: item ? item.Layout.leftMargin : 0
+                            property bool sheetMounted: false
+                            active: wantOpen || sheetMounted
                             visible: active
                             onActiveChanged: {
                                 if (active) {
-                                    setSource(Qt.resolvedUrl("./filemanager/views/BatchRenameSheet.qml"), { store: root.fmStore });
+                                    setSource(Qt.resolvedUrl("./filemanager/views/BatchRenameSheet.qml"), { store: root.fmStore, slideIn: true });
                                 } else {
                                     source = "";
                                 }
+                            }
+                            onLoaded: sheetMounted = item.shouldMount
+                            Connections {
+                                target: batchRenameLoader.item
+                                function onShouldMountChanged() { batchRenameLoader.sheetMounted = batchRenameLoader.item.shouldMount; }
                             }
                         }
                     }
@@ -786,7 +849,7 @@ ApplicationWindow {
                 }
             }
 
-            M3EGroupedMenu {
+            FileManagerMenuHost {
                 id: contextMenu
             }
 

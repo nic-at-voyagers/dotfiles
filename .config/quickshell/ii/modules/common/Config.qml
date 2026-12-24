@@ -1005,11 +1005,10 @@ Singleton {
         const entry = {
             "id": instanceId,
             "widgetId": widgetId,
-            "x": startX,
-            "y": startY,
             "placementStrategy": "free",
             "lockBehavior": lockBehavior
         };
+        WidgetPlacement.setDesktopOrigin(entry, monitorName, startX, startY);
         // Added from a screen (Edit Mode): it lives on that screen only. Without
         // one (Settings) it follows the primary monitor; see WidgetPlacement.showsOn.
         if (monitorName)
@@ -1040,8 +1039,7 @@ Singleton {
         delete copy.positions;
         delete copy.lockPositions;
         copy.id = root._freeWidgetInstanceId(cloned, source.widgetId);
-        copy.x = placed.x + 40;
-        copy.y = placed.y + 40;
+        WidgetPlacement.setDesktopOrigin(copy, monitorName, placed.x + 40, placed.y + 40);
         if (placed.scale !== undefined && placed.scale !== null)
             copy.scale = placed.scale;
         cloned.splice(at + 1, 0, copy);
@@ -2132,6 +2130,12 @@ Singleton {
     // here too. Anything whose full value set can't be read off one such list
     // (background widget placementStrategy, which also accepts undocumented
     // aliases) is left out on purpose.
+    /** Themed icon the user chose for a shell app; "" when unset or missing from the theme. */
+    function appIconUrl(appId) {
+        const name = root.options?.appIcons?.[appId] ?? "";
+        return name ? Quickshell.iconPath(name, true) : "";
+    }
+
     readonly property var enumConstraints: ({
             "panelFamily": ["ii", "tablet", "waffle"],
             "contextMenu.style": ["comfortable", "compact"],
@@ -2148,6 +2152,7 @@ Singleton {
             "phone.webcam.resolution": ["640x480", "1280x720", "1920x1080"],
             "phone.webcam.rotateDegrees": [0, 90, 180, 270],
             "phone.webcam.connection": ["wifi", "usb"],
+            "iiTools.web.mode": ["local", "tailscale"],
             "phone.scrcpy.wireless.codec": ["auto", "h265", "h264"],
             "appearance.fakeScreenRounding": [0, 1, 2, 3, 4],
             "appearance.qrStyle": ["pixel", "blob", "classic"],
@@ -3078,7 +3083,7 @@ Singleton {
                 // Do Not Disturb both ways: the shell's own (and chosen modes) silence the
                 // phone; the phone's turns on the shell's, or a mode.
                 property JsonObject dnd: JsonObject {
-                    property bool enable: true
+                    property bool enable: false
                     property bool phoneFollowsShell: true
                     // Modes that also silence the phone while active.
                     property list<string> modes: []
@@ -3250,6 +3255,23 @@ Singleton {
                 // Nothing flows until the app's own "Share with the PC" is on as well.
                 property JsonObject vitals: JsonObject {
                     property bool enable: false
+                }
+                // iPhone and iPad web app, over HTTPS on the home network with this PC's own
+                // certificate, or through Tailscale Serve.
+                property JsonObject web: JsonObject {
+                    property bool enable: false
+                    // Allow unlocking this PC from the web app by sending the PC's
+                    // password over the encrypted connection.
+                    property bool unlock: false
+                    // "local": https://<name>.local, same network, a certificate to install once.
+                    // "tailscale": the PC's tailnet address, from anywhere.
+                    property string mode: "local"
+                    // What this PC is called there; the app is tied to it once installed.
+                    property string name: ""
+                    // HTTPS in local mode; plain HTTP on the loopback behind Tailscale.
+                    property int port: 47211
+                    // The certificate guide (HTTP), up only while pairing in local mode.
+                    property int setupPort: 47212
                 }
             }
 
@@ -3539,6 +3561,7 @@ Singleton {
                     property real depth: 0.90
                     property real dispersion: 0.15
                     property real splay: 0.35
+                    property real edgeLight: 0.5
                     property bool applyToShellApps: true
                     property list<string> windowClasses: []
                 }
@@ -4691,6 +4714,7 @@ Singleton {
                         property real x: 200
                         property real y: 200
                         property int widgetSize: 100
+                        // Legacy: moved once to special-dates.json (services/SpecialDates).
                         property list<var> events: []
                     }
                     property JsonObject people_favorites: JsonObject {
@@ -5316,6 +5340,8 @@ Singleton {
                     property string folderArt: "fileManager" // theme | shapes | fileManager
                     // Pictures inside a folder drawn on its icon (Dolphin's folder thumbnails).
                     property bool folderPreviews: false
+                    // Folder symbols outlined at rest, filled on hover and selection.
+                    property bool outlineFolderSymbols: false
                     // The launch pad: sections of icons named by their entry name or
                     // path, each on a card at its own rectangle (x, y, width, height,
                     // set by dragging and resizing the card; a section without one
@@ -6023,6 +6049,10 @@ Singleton {
                 }
 
                 property int barGroupStyle: 0 // 0: Pills | 1: Island | 2: Transparent (or maybe line-separated in the future)
+                // The gap between bar widgets, px. Every widget keeps the same small
+                // inset on its sides (BarWidgetRegistry.widgetInset), so this is the
+                // one number that sets the rhythm.
+                property int widgetSpacing: 8
                 property string topLeftIcon: "spark" // Options: "distro" or any icon name in ~/.config/quickshell/ii/assets/icons
                 property bool useMaterialSymbolForTopLeftIcon: false
                 property int barBackgroundStyle: 1 // 0: Transparent | 1: Visible | 2: Adaptive
@@ -6289,6 +6319,12 @@ Singleton {
                         property string currentGap: "onswitch" // Gap on the current workspace: "onswitch" | "immediate" | "never"
                         property int delay: 600 // ms of quiet before an automatic close fires
                     }
+
+                    // Home workspaces (services/WorkspaceHomes.qml): every window of a home's apps opens on
+                    // its workspace. Each item: { apps: [{ name, icon, windowClass }], slot: 1, screen: "",
+                    // modes: [modeId], enabled: true }. `slot` counts from the screen's first workspace
+                    // when the workspace map is on; empty `modes` means always.
+                    property list<var> homes: []
                 }
                 property JsonObject weather: JsonObject {
                     property bool enable: false
@@ -6320,6 +6356,9 @@ Singleton {
                     // bar showing through it.
                     property string orbVariant: "filled" // filled | outline
                     property string sculptVariant: "tile" // Sculpt style: tile | chip | cluster
+                    // Default style: the gap between indicators, in px, measured
+                    // between what each glyph draws rather than between its boxes.
+                    property int iconSpacing: 8
                     property bool showCaffeine: true
                     property bool showVolume: false
                     property bool showMic: true
@@ -6434,6 +6473,7 @@ Singleton {
                     property string colorMode: "primary"
                     property string sculptVariant: "ring" // Sculpt style: card | ring | badge
                     property bool sculptShowName: true // Sculpt card/badge: the device's name
+                    property bool showName: false // Default style: the device's name in place of the percentage
                 }
                 property JsonObject power: JsonObject {
                     property string colorMode: "primary"
@@ -6441,6 +6481,8 @@ Singleton {
                 // Notifications button: the pill's palette while something is unread.
                 property JsonObject notificationButton: JsonObject {
                     property string colorMode: "secondaryContainer"
+                    property bool recentIcons: false // Glyphs of the apps that notified last instead of the bell
+                    property int recentCount: 3
                 }
                 property JsonObject policies: JsonObject {
                     property string colorMode: "primary"
@@ -6534,6 +6576,11 @@ Singleton {
                         // Contact birthdays are a read-only projection; they
                         // never create or mutate khal events.
                         property bool enable: false
+                    }
+                    property JsonObject bedtimeBand: JsonObject {
+                        // The Calendar app shades wind-down and the night on
+                        // the timeline, on the evenings bedtime applies to.
+                        property bool enable: true
                     }
                     property JsonObject googleColors: JsonObject {
                         // Per-event colour exists only in the Google Calendar API
@@ -6802,6 +6849,8 @@ Singleton {
                 }
                 property string livePreviewAppId: ""
                 property int livePreviewSlots: 2
+                // The part of each app's window the dock shows: { appId, x, y, zoom }
+                property list<var> livePreviewFrames: []
                 property bool livePreviewPaintCursor: false
                 property string livePreviewCaptureMode: "visible"
                 property bool livePreviewFollowActiveWindow: true
@@ -6812,6 +6861,10 @@ Singleton {
                 property bool showTrashButton: false
                 property bool showNotificationBadges: true
                 property bool switchPresetsOnScroll: true
+                // Over an app with two or more windows, before presets get the scroll
+                property bool scrollCyclesWindows: true
+                // Icons come up one by one with the dock
+                property bool revealCascade: true
                 // Feedback on an icon: "none", "bounce", "hop", "pulse", "wiggle", "ripple"
                 property string launchAnimation: "bounce"
                 property string notificationAnimation: "bounce"
@@ -7200,6 +7253,14 @@ Singleton {
                     property bool enable: false
                     property string name: "" // Name of the monitor to show notifications on, like "eDP-1". Find out with 'hyprctl monitors' command
                 }
+                property JsonObject importance: JsonObject {
+                    property bool enable: true
+                    property list<string> priorityApps: []
+                    property list<string> generalApps: []
+                    property list<string> silentApps: []
+                    property list<string> dndBypassApps: []
+                    property bool logClassification: false
+                }
             }
 
             property JsonObject oledSaver: JsonObject {
@@ -7374,12 +7435,55 @@ Singleton {
             }
 
             /**
+             * Standalone Camera app (apps/camera.qml). Runs in its own qs -p process so
+             * QtMultimedia's FFmpeg backend and capture buffers never cost memory in the shell.
+             * Preferences live in `${Directories.appsState}/camera.json`.
+             */
+            property JsonObject cameraApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
+            }
+
+            property JsonObject musicApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
+            }
+
+            /**
              * Standalone File Manager app (apps/filemanager.qml). Runs in its own qs -p process so closing
              * it returns all memory to the OS. Preferences live in `${Directories.appsState}/filemanager.json`.
              */
+            // Icon-theme names shown instead of the shell apps' own icons; empty keeps them.
+            property JsonObject appIcons: JsonObject {
+                property string notes: ""
+                property string clock: ""
+                property string easyEffects: ""
+                property string usage: ""
+                property string modes: ""
+                property string email: ""
+                property string calendar: ""
+                property string gallery: ""
+                property string music: ""
+                property string filemanager: ""
+                property string texteditor: ""
+                property string vitals: ""
+                property string weather: ""
+                property string calculator: ""
+                property string programs: ""
+            }
+
             property JsonObject fileManagerApp: JsonObject {
                 property bool enable: true
                 // Default: open as a centered floating window (1440x860).
+                property bool openFloating: true
+            }
+
+            /**
+             * Standalone Text Editor app (apps/texteditor.qml). Runs in its own qs -p process so closing
+             * it returns all memory to the OS. Preferences live in `${Directories.appsState}/texteditor.json`.
+             */
+            property JsonObject textEditorApp: JsonObject {
+                property bool enable: true
                 property bool openFloating: true
             }
 
@@ -7470,6 +7574,18 @@ Singleton {
                 /// change colour when the wallpaper does.
                 property string boardLight: "#f7f6f2"
                 property string boardDark: "#1f2124"
+            }
+
+            // Standalone ii Programs (apps/programs.qml): installed programs and uninstalling them.
+            property JsonObject programsApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
+            }
+
+            // Standalone ii Calculator (apps/calculator.qml).
+            property JsonObject calculatorApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
             }
 
             /**

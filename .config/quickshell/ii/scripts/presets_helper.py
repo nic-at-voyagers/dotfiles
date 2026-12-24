@@ -35,6 +35,7 @@ DOCK_BLACKLIST_KEYS = {
     "order",
     "ignoredAppRegexes",
     "livePreviewAppId",
+    "livePreviewFrames",
     "enableMediaWidget",
     "enableWeatherWidget",
     "enableSportsWidget",
@@ -245,6 +246,12 @@ MODES_PATHS = (
     "modes",
 )
 
+# Home workspaces move the importer's windows onto workspaces picked for the
+# author's apps, and name Modes that only exist on the author's machine.
+WORKSPACE_HOMES_PATHS = (
+    "bar.workspaces.homes",
+)
+
 # The Clock app and its shared time/alarm/timer/pomodoro/world-clock settings.
 # Bedtime (including intrusive mode's forced shutdown), alarms, reminders,
 # timers, world clocks and clock format belong to the user, not a theme.
@@ -256,7 +263,7 @@ CLOCK_PATHS = (
 # Everything merge() hands back to the importer.
 LOCAL_ONLY_PATHS = (
     MONITOR_BINDING_PATHS + PERSONAL_PATHS + LOCAL_FOLDER_PATHS + LOCAL_PREFERENCE_PATHS
-    + SCREEN_TIME_PATHS + MODES_PATHS + CLOCK_PATHS
+    + SCREEN_TIME_PATHS + MODES_PATHS + WORKSPACE_HOMES_PATHS + CLOCK_PATHS
 )
 # The shell keeps a durable mirror of every path here (plus the dock/search
 # keys above and the blacklisted root sections) in
@@ -1278,7 +1285,7 @@ def stamp_widget_forks(data, monitor_sizes):
     A fork is keyed by connector name, and connector names repeat across
     machines: an author's eDP-1 fork lands on every importer's eDP-1, whatever
     its resolution, and a 1920x1080 layout on a 1536x864 laptop piles up. The
-    stamp is what lets merge() (and WidgetPlacement.resolve) map it over.
+    stamp lets WidgetPlacement.resolve map it over once the widget loads.
     """
     background = data.get('background')
     if not isinstance(background, dict) or not monitor_sizes:
@@ -1297,55 +1304,64 @@ def stamp_widget_forks(data, monitor_sizes):
                     forked['refHeight'] = size['height']
 
 
-def localize_widget_placements(merged, preset, monitor_sizes):
-    """Map a preset's per-monitor widget placements onto the importer's screens.
+# The headless output the phone mirror creates (PhoneScreenService.headlessName).
+VIRTUAL_MONITORS = ('II-PHONE',)
 
-    Positions follow each axis; sizes follow the smaller factor, so the layout
-    keeps its proportions. A fork without a stamp (presets published before
-    stamp_widget_forks) is taken to be in the preset's referenceResolution.
-    Forks for screens the importer does not have keep their stamp: the shell
-    adapts them at runtime when it falls back to one.
+
+def drop_virtual_forks(background):
+    """Forget placements made on the phone mirror's headless output.
+
+    They mean nothing on another machine, yet as the first fork of an entry they
+    became its fallback, with the phone's size and no record of its screen.
     """
-    preset_background = preset.get('background') if isinstance(preset, dict) else None
-    background = merged.get('background')
-    if (not monitor_sizes or not isinstance(preset_background, dict)
-            or not isinstance(preset_background.get('activeWidgets'), list)
-            or not isinstance(background, dict)):
-        return
-    ref = preset_background.get('referenceResolution')
-    ref = ref if isinstance(ref, dict) else {}
-    default_w = ref.get('width') or 1920
-    default_h = ref.get('height') or 1080
     for entry in background.get('activeWidgets') or []:
         if not isinstance(entry, dict):
             continue
-        entry_scale = entry.get('scale', 1.0)
-        desktop_forks = entry.get('positions') if isinstance(entry.get('positions'), dict) else {}
         for key in ('positions', 'lockPositions'):
             forks = entry.get(key)
             if not isinstance(forks, dict):
                 continue
-            for name, forked in forks.items():
-                size = monitor_sizes.get(name)
-                if not isinstance(forked, dict) or not size:
-                    continue
-                ref_w = forked.pop('refWidth', None) or default_w
-                ref_h = forked.pop('refHeight', None) or default_h
-                if not all(isinstance(v, (int, float)) and v > 0 for v in (ref_w, ref_h)):
-                    continue
-                if (ref_w, ref_h) == (size['width'], size['height']):
-                    continue
-                fx, fy = size['width'] / ref_w, size['height'] / ref_h
-                for axis, factor in (('x', fx), ('y', fy)):
-                    if isinstance(forked.get(axis), (int, float)):
-                        forked[axis] = int(round(forked[axis] * factor))
-                if isinstance(forked.get('scale'), (int, float)):
-                    forked['scale'] = round(forked['scale'] * min(fx, fy), 4)
-                elif key == 'positions' or name not in desktop_forks:
-                    # Without one of its own the fork shows entry.scale (or, on
-                    # the lock screen, this monitor's desktop fork, mapped above).
-                    if isinstance(entry_scale, (int, float)):
-                        forked['scale'] = round(entry_scale * min(fx, fy), 4)
+            dropped = [forks.pop(name) for name in VIRTUAL_MONITORS if name in forks]
+            real = next((f for f in forks.values() if isinstance(f, dict)), None)
+            if not dropped or key != 'positions' or real is None:
+                continue
+            for field in ('x', 'y', 'scale', 'refWidth', 'refHeight'):
+                if field in real:
+                    entry[field] = real[field]
+                else:
+                    entry.pop(field, None)
+
+
+def preserve_widget_references(preset):
+    """Keep source coordinates until QML can measure the actual widget.
+
+    Stamp older presets too, even for matching connectors. Otherwise a local
+    fork bypasses adaptation, or a later export labels it with the wrong size.
+    """
+    background = preset.get('background')
+    if not isinstance(background, dict) or not isinstance(background.get('activeWidgets'), list):
+        return
+    drop_virtual_forks(background)
+    ref = background.get('referenceResolution')
+
+    def stamp(placement, fallback):
+        for key, axis, default in (('refWidth', 'width', 1920), ('refHeight', 'height', 1080)):
+            value = fallback.get(axis) if isinstance(fallback, dict) else None
+            current = placement.get(key)
+            if isinstance(current, (int, float)) and current > 0:
+                continue
+            placement[key] = value if isinstance(value, (int, float)) and value > 0 else default
+
+    for entry in background['activeWidgets']:
+        if not isinstance(entry, dict):
+            continue
+        stamp(entry, ref)
+        for key in ('positions', 'lockPositions'):
+            forks = entry.get(key)
+            if isinstance(forks, dict):
+                for fork in forks.values():
+                    if isinstance(fork, dict):
+                        stamp(fork, ref or {'width': entry['refWidth'], 'height': entry['refHeight']})
 
 
 def normalize_active_widgets(data):
@@ -1392,6 +1408,7 @@ def sanitize_data(data, home_dir, snapshot=False):
     # dropped rather than blanked so that applying the preset falls through to
     # whatever the importer already had.
     strip_paths(data, PERSONAL_PATHS)
+    strip_paths(data, WORKSPACE_HOMES_PATHS)
 
     if 'appearance' in data and isinstance(data['appearance'], dict):
         icons = data['appearance'].get('icons')
@@ -1427,6 +1444,8 @@ def sanitize_data(data, home_dir, snapshot=False):
         monitor_sizes = detect_monitor_sizes()
         if 'referenceResolution' not in data['background']:
             data['background']['referenceResolution'] = detect_display_resolution(monitor_sizes)
+        if isinstance(data['background'].get('activeWidgets'), list):
+            drop_virtual_forks(data['background'])
         stamp_widget_forks(data, monitor_sizes)
         normalize_active_widgets(data)
 
@@ -1509,13 +1528,13 @@ def merge(preset_path, config_path, out_path, presets_dir=None, preset_name=None
     # them; it is the hand-edited and pre-blacklist files that need it, and
     # an apply is the last moment anything can still be dropped silently.
     preset = remove_secrets_and_userdata(preset)
+    preserve_widget_references(preset)
     merged = deep_merge(current, preset)
     restore_local_only(merged, current)
     restore_local_preferences(merged, load_local_preferences(config_path))
     resolve_asset_paths(merged, current, presets_dir, preset_name)
     apply_monitor_wallpapers(merged, preset, current, presets_dir, preset_name)
     resolve_photo_assets(merged, preset, current, presets_dir, preset_name)
-    localize_widget_placements(merged, preset, detect_monitor_sizes())
     carry_video_frame_time(merged, preset, current)
     # A screen-sized copy of the importer's previous video, not of this one;
     # switchwall publishes the right one when it switches.

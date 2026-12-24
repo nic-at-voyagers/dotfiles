@@ -22,13 +22,15 @@ Singleton {
     // sizes, dock height). Add a path when a reused widget needs it; anything else
     // stays out of the app's heap.
     readonly property var sections: [
-        "appearance", "interactions", "language", "time", "apps", "userProfile",
+        "appearance", "interactions", "language", "time", "apps", "appIcons.music", "userProfile",
         "googleDrive", // read-only: Home Cloud card shows the shell's last backup state
         "calendar", "calendarApp", "modes.enable", "modes.modes", "todo.provider", "cheatsheet.timetableTodayFirst", "cheatsheet.enableTimetable",
         "iiTools.calendar", // read-only: which phone calendars show, colors, write access
+        "phone.contacts.favoriteIds", // read-only: who comes first in the Calendar's people strip
         "iiTools.vitals", "vitals",
         "clockApp", "notes", "policies.ai", "tablet.liveDraw", "weather.useUSCS",
-        "bar.sizes", "bar.verbose", "bar.tooltips", "dock.height", "search.appearance", "background.widgets.gridStep"
+        "bar.sizes", "bar.verbose", "bar.tooltips", "dock.height", "search.appearance", "background.widgets.gridStep",
+        "contextMenu" // read-only: the Files app's right-click menus follow the shell's style and arrangement
     ]
 
     // Forward a config mutation to the running shell (which owns config.json) and

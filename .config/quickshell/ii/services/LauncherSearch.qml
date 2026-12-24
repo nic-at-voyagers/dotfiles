@@ -1598,9 +1598,15 @@ Singleton {
         text = text.replace(/(\d)\s*%\s+(?:of|de|do|da)\s+/gi, "$1% * ");
         const conversion = text.match(/^(.*\S)\s+(?:to|in|para|em|->)\s+(-?)(\S+)$/i);
         if (conversion) {
-            const target = conversion[3];
+            let source = conversion[1];
+            let target = conversion[3];
             const namedFormat = /^(hex|bin|oct|base|bases|roman|fraction|time|utc|calendars?|factors|partial|optimal|prefix)$/i.test(target);
-            text = `${conversion[1]} to ${namedFormat ? conversion[2] : "-"}${target}`;
+            // qalc reads lowercase "cup" as a volume; currency codes go uppercase.
+            if (!namedFormat && root.isCurrencyExpression(source) && /^[a-z]{3}$/i.test(target))
+                target = target.toUpperCase();
+            else if (root.isCurrencyExpression(target))
+                source = source.replace(/(\d\s*)([a-z]{3})$/i, (match, amount, code) => amount + code.toUpperCase());
+            text = `${source} to ${namedFormat ? conversion[2] : "-"}${target}`;
         }
         return text;
     }
@@ -1970,8 +1976,9 @@ Singleton {
                     const target = conversion[1].toLowerCase();
                     const resultUnit = String(r.match(/([^\d\s.,+\-−×]+)\s*$/)?.[1] ?? "").toLowerCase();
                     const cleanUnit = resultUnit.replace(/[°º]/g, "");
-                    const currencySign = /[$€£¥₺₹₽₩₿¢]/;
-                    const isCurrency = (root.isCurrencyExpression(target) || /^[a-z]{3}$/i.test(target)) && currencySign.test(r);
+                    // A currency answer is its symbol and a plain number: "₸44316.68", "Kč 2144.2".
+                    const currencyAnswer = /^[−-]?[^\d\s()+\-−×\/·]{1,3} ?\d[\d.,]*(?:E[−-]?\d+)?$/;
+                    const isCurrency = (root.isCurrencyExpression(target) || /^[a-z]{3}$/i.test(target)) && currencyAnswer.test(r);
                     const namesTarget = r.toLowerCase().includes(target)
                         || (resultUnit.length > 0 && target.startsWith(resultUnit))
                         || (cleanUnit.length > 0 && target.startsWith(cleanUnit))
@@ -3068,12 +3075,17 @@ Singleton {
             return;
 
         root._resultsUpdateQueued = true;
-        Qt.callLater(function () {
-            root._resultsUpdateQueued = false;
-            if (root.hasResultConsumer) {
-                root.results = root._reuseUnchangedResults(root._computeResults());
-            }
-        });
+        Qt.callLater(root.flushPendingResults);
+    }
+
+    // Enter can arrive in the same input batch as the last character. Consume
+    // the queued pass once, leaving its deferred callback harmless.
+    function flushPendingResults(): void {
+        if (!root._resultsUpdateQueued)
+            return;
+        root._resultsUpdateQueued = false;
+        if (root.hasResultConsumer)
+            root.results = root._reuseUnchangedResults(root._computeResults());
     }
 
     // The last published set, by key, so the next one can be compared to it.
@@ -3505,6 +3517,14 @@ Singleton {
             iconType: LauncherSearchResult.IconType.Material,
             isMath: Config.options.search.enableMathPreview,
             comment: root.mathExpression,
+            actions: (Config.options.calculatorApp?.enable ?? true)
+                && /^(?:sin|cos|tan|ln|log|[0-9.,+*/×÷−^!%()πe√x\s-])+$/.test(root.mathExpression)
+                ? [resultComp.createObject(null, {
+                    name: Translation.tr("Open in Calculator"),
+                    iconName: "calculate",
+                    iconType: LauncherSearchResult.IconType.Material,
+                    execute: (expression => () => GlobalStates.openCalculatorApp("calc", expression))(root.mathExpression)
+                })] : [],
             // Captured now: running the row closes Search first, and the
             // query reset that follows clears `mathResult` before this runs.
             execute: ((result, expression) => () => {

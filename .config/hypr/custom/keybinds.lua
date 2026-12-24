@@ -57,3 +57,4 @@ end
 
 hl.bind("SUPER + BracketLeft", hl.dsp.exec_cmd("loginctl lock-session"), { description = "Session: Lock" })
 hl.bind("SUPER + SHIFT + code:201", hl.dsp.global("quickshell:sidebarLeftToggle"))
+hl.bind("SUPER + O", hl.dsp.exec_cmd("linux-legion"))

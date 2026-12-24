@@ -11,7 +11,7 @@ QtObject {
         id: widgetListModel
         onCountChanged: console.log("[Background] widgetListModel count changed to: " + count)
     }
-    property var widgetSizes: ({})  // instanceId → {width, height} — mutated in-place by widgets
+    readonly property var widgetSizes: CF.WidgetPlacement.widgetSizes  // instanceId → {width, height} — mutated in-place by widgets
     property int widgetSizesVersion: 0  // bumped by widgets after mutating widgetSizes
     property int syncVersion: 0
     property bool staggerTransitionActive: false
@@ -95,6 +95,7 @@ QtObject {
                     widgetListModel.setProperty(i, "exiting", true);
                     manager.scheduleReap();
                 } else if (manager.reapDue) {
+                    delete manager.widgetSizes[modelId];
                     widgetListModel.remove(i);
                 }
             }
@@ -190,6 +191,13 @@ QtObject {
     function maybeMigrateWidgets() {
         if (!Persistent.ready || Persistent.states.background.widgetsMigrated)
             return;
+
+        // A restored config or preset can predate this machine's states.json.
+        // Legacy enable flags can still be set alongside a complete layout.
+        if (Config.options.background.activeWidgets.length > 0) {
+            Persistent.states.background.widgetsMigrated = true;
+            return;
+        }
 
         console.log("[Background] Migrating legacy desktop widgets configuration...");
         let migrated = [];

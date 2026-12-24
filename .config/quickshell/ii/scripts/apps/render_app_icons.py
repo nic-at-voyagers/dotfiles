@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates adaptive Material 3 Expressive icons for dedicated shell apps
-(Calendar, Email, Notes).
+(Calculator, Calendar, Email, Notes, Programs, Text Editor).
 
 Mirrors `scripts/gallery/render_icon.py` and uses the shell's own Material You
 icon recolor engine (`scripts/colors/recolor_icons.py`) to render each app into:
@@ -42,7 +42,7 @@ ASSETS_ICONS_DIR = REPO_ROOT / "assets" / "icons"
 GENERATED_DIR = Path.home() / ".local" / "state" / "quickshell" / "user" / "generated" / "apps"
 OUT_META_JSON = GENERATED_DIR / "shell-apps-branding.json"
 
-APPS = ("calendar", "email", "notes")
+APPS = ("calculator", "calendar", "camera", "music", "email", "notes", "programs", "texteditor")
 
 DEFAULT_PURPLE_COLORS = {
     "primary": "#ccbdff",
@@ -136,6 +136,44 @@ def _shades(palette, tertiary: TertiaryRamp) -> dict[str, str]:
         "t_mid":   tertiary.tone(58),              # rich tertiary accent pill/bar
         "t_pale":  tertiary.tone(92),              # crisp light-on-tertiary accent
     }
+
+
+def _build_calculator_svg(s: dict[str, str]) -> str:
+    """Rounded calculator with a pill display and four operator keys."""
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect x="38" y="20" width="180" height="216" rx="48" fill="{s["dark"]}"/>
+  <rect x="60" y="42" width="136" height="44" rx="22" fill="{s["paper1"]}"/>
+  <rect x="151" y="51" width="25" height="26" rx="11" fill="{s["mid"]}"/>
+  <rect x="159" y="57" width="9" height="14" rx="4.5" fill="{s["paper1"]}"/>
+  <g fill="{s["main"]}">
+    <circle cx="94" cy="125" r="28"/>
+    <circle cx="162" cy="125" r="28"/>
+    <circle cx="94" cy="191" r="28"/>
+  </g>
+  <rect x="134" y="163" width="56" height="56" rx="18" fill="{s["t_pale"]}"/>
+  <g fill="none" stroke-width="9" stroke-linecap="round">
+    <path stroke="{s["dark"]}" d="M81 125h26 M94 112v26 M149 125h26 M84 181l20 20 M84 201l20-20"/>
+    <path stroke="{s["t_mid"]}" d="M149 183h26 M149 199h26"/>
+  </g>
+</svg>
+'''
+
+
+def _build_programs_svg(s: dict[str, str]) -> str:
+    """A list of programs, one of them on its way out."""
+    rows = "".join(
+        f'  <rect x="62" y="{y}" width="40" height="40" rx="{rx}" fill="{s["main"]}"/>\n'
+        f'  <rect x="116" y="{y + 12}" width="{w}" height="16" rx="8" fill="{s["paper1"]}"/>\n'
+        for y, rx, w in ((52, 20, 78), (108, 13, 78), (164, 20, 34)))
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect x="32" y="22" width="192" height="212" rx="52" fill="{s["dark"]}"/>
+{rows}  <circle cx="190" cy="190" r="50" fill="{s["dark"]}"/>
+  <circle cx="190" cy="190" r="42" fill="{s["t_pale"]}"/>
+  <path fill="none" stroke="{s["t_mid"]}" stroke-width="15" stroke-linecap="round" d="M170 190h40"/>
+</svg>
+'''
 
 
 def _build_calendar_svg(s: dict[str, str]) -> str:
@@ -251,10 +289,61 @@ def _build_notes_svg(s: dict[str, str]) -> str:
     )
 
 
+def _build_texteditor_svg(s: dict[str, str]) -> str:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">\n'
+        f'  <rect x="24" y="24" width="208" height="208" rx="56" fill="{s["dark"]}"/>\n'
+        f'  <rect x="52" y="48" width="152" height="160" rx="28" fill="{s["paper1"]}"/>\n'
+        f'  <rect x="74" y="82" width="76" height="14" rx="7" fill="{s["t_mid"]}"/>\n'
+        f'  <rect x="74" y="112" width="108" height="10" rx="5" fill="{s["mid"]}"/>\n'
+        f'  <rect x="74" y="136" width="96" height="10" rx="5" fill="{s["muted"]}"/>\n'
+        f'  <rect x="74" y="160" width="64" height="10" rx="5" fill="{s["muted"]}"/>\n'
+        f'  <circle cx="176" cy="176" r="32" fill="{s["main"]}"/>\n'
+        f'  <path d="M164 188 L170 172 L185 157 L193 165 L178 180 Z" fill="{s["paper1"]}"/>\n'
+        '</svg>\n'
+    )
+
+
+def _build_camera_svg(s: dict[str, str]) -> str:
+    """Rounded M3E camera with viewfinder crown, shutter pill, layered lens, and flash dot."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">\n'
+        '  <defs>\n'
+        '    <filter id="cam-lift" x="-20%" y="-20%" width="140%" height="140%">\n'
+        '      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000" flood-opacity=".22"/>\n'
+        '    </filter>\n'
+        '  </defs>\n'
+        f'  <rect x="48" y="54" width="32" height="18" rx="9" fill="{s["t_mid"]}"/>\n'
+        f'  <path d="M98 42h60a22 22 0 0 1 20 13l9 19H69l9-19a22 22 0 0 1 20-13Z" fill="{s["mid"]}"/>\n'
+        '  <g filter="url(#cam-lift)">\n'
+        f'    <rect x="22" y="68" width="212" height="156" rx="44" fill="{s["dark"]}"/>\n'
+        f'    <circle cx="196" cy="104" r="11" fill="{s["t_pale"]}"/>\n'
+        f'    <circle cx="128" cy="146" r="54" fill="{s["paper1"]}"/>\n'
+        f'    <circle cx="128" cy="146" r="40" fill="{s["main"]}"/>\n'
+        f'    <circle cx="128" cy="146" r="24" fill="{s["deepest"]}"/>\n'
+        f'    <circle cx="139" cy="135" r="8" fill="{s["paper1"]}"/>\n'
+        '  </g>\n'
+        '</svg>\n'
+    )
+
+
+def _build_music_svg(s: dict[str, str]) -> str:
+    svg = (ASSETS_ICONS_DIR / "ii-music-symbolic.svg").read_text(encoding="utf-8")
+    backing = f'  <circle cx="128" cy="128" r="100" fill="{s["main"]}"/>\n'
+    return _recolor_mono_svg(svg, s["dark"]).replace("  <path", backing + "  <path", 1)
+
+
 BUILDERS = {
+    "calculator": _build_calculator_svg,
     "calendar": _build_calendar_svg,
+    "camera": _build_camera_svg,
+    "music": _build_music_svg,
     "email": _build_email_svg,
     "notes": _build_notes_svg,
+    "programs": _build_programs_svg,
+    "texteditor": _build_texteditor_svg,
 }
 
 
@@ -364,7 +453,7 @@ def generate(apps: list[str], use_default: bool, force: bool = False, update_ass
         return
 
     fp_data = {
-        "v": 2,
+        "v": 10,
         "default": use_default,
         "keys": palette.fingerprint(),
         "t": shades["t_mid"],
